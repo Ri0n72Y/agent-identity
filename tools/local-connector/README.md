@@ -17,9 +17,9 @@ pnpm run init
 pnpm run start
 ```
 
-The first init creates a random LOCAL_API_KEY in %LOCALAPPDATA%\Amadeus\LocalConnector\runtime\connector.env (never overwrites an existing file). If upgrading the old launcher, rename MCPO_API_KEY to LOCAL_API_KEY in that file. Keep the key private. The default workspace is %LOCALAPPDATA%\Amadeus\LocalConnector\probe. The server binds to 127.0.0.1:8000 only.
+The first init creates a random LOCAL_API_KEY in dist/runtime/connector.env (never overwrites an existing file). The default workspace is dist/probe. Both paths are relative to the local-connector project directory, not the current shell directory. The entire dist directory is Git-ignored. Keep the key private. Existing AppData files are not automatically migrated or deleted; if you need them, stop the service and move the relevant files into the corresponding new directories yourself. If upgrading the original mcpo launcher, rename MCPO_API_KEY to LOCAL_API_KEY in the credentials file. The server binds to 127.0.0.1:8000 only.
 
-To use another dedicated test folder, create it yourself and add FS_ROOT=C:/path/to/probe to connector.env, optionally PORT=8000. Use an absolute path. The service rejects roots overlapping its credential directory or containing the user home directory. Do not put credentials, repository metadata, junctions, or links in the workspace; do not expose your home directory or the real memory store yet. Storage must be accessible through native filesystem paths; network storage can be mounted later.
+To use another dedicated test folder, create it yourself and add FS_ROOT=C:/path/to/probe to dist/runtime/connector.env, optionally PORT=8000. Use an absolute path. The service rejects roots overlapping its credential directory or containing the user home directory. Do not put credentials, repository metadata, junctions, or links in the workspace; do not expose your home directory or the real memory store yet. Storage must be accessible through native filesystem paths; network storage can be mounted later.
 
 In a second terminal, from the same directory:
 

@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-export const base = resolve(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share'), 'Amadeus', 'LocalConnector');
+export const base = resolve(import.meta.dirname, '..', 'dist');
 export const defaultRoot = join(base, 'probe');
 export const runtime = join(base, 'runtime');
 export const envFile = join(runtime, 'connector.env');
