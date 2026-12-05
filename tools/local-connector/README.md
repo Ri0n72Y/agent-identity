@@ -1,64 +1,73 @@
-# Local Connector — route C probe
+# Local Connector — route C
 
-Status: integration candidate; ordinary Chat -> Sites hosted MCP read/write was proven with Local Connector Probe. The external API, local Windows runtime and tunnel have not yet been tested end to end. Use synthetic data only.
+A private ChatGPT Sites MCP plugin calls a small local HTTP service via Cloudflare Access and Tunnel. The service uses Hono, Zod, native Node filesystem and Axios for acceptance checks. The filesystem service is injected into the HTTP application; the configured storage directory is independent of the application code.
 
-Architecture: ChatGPT Chat -> private Sites-hosted MCP -> Cloudflare Access / Tunnel -> mcpo -> official Filesystem MCP (stdio) -> dedicated local test directory.
+No local MCP SDK, mcpo, Python, Git writes, memory logic, UI or Docker configuration. Start with disposable data only. The Sites-hosted read_note/write_note experiment passed in ordinary Chat; actual external calls and Windows runtime remain acceptance gates.
 
-No memory model, Git writes, command execution, custom filesystem implementation or model API. The launcher and acceptance scripts use TypeScript with Node.js 26 built-ins. pnpm manages the local npm package. uvx remains only to run upstream mcpo. The pinned upstream components do the real work.
+## Windows: run locally
 
-## 1. Local service (Windows, PowerShell)
-
-Install Node.js 26+, pnpm, uv and cloudflared from their official distributions. Use a dedicated non-admin account where practical. From the repository:
+Install Node 26 and pnpm. In PowerShell, from the repository:
 
 ```powershell
 cd tools/local-connector
-pnpm install --no-frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm run typecheck
+pnpm test
 pnpm run init
 pnpm run start
 ```
 
-The init command creates a random key in %LOCALAPPDATA%\Amadeus\LocalConnector\runtime\connector.env if absent (and never replaces an existing key). Keep it private; the file is outside the repository and exposed directory. Copy the key only to your password manager or the private Sites secret settings. Node runs TypeScript directly, without a build or tsx. uvx runs the upstream mcpo distribution; no custom Python code. Leave the service running. It binds only to 127.0.0.1:8000 and starts mcpo 0.0.22, which exposes the filesystem tool API at /filesystem. The actual shared directory is printed at startup (on Windows: %LOCALAPPDATA%\Amadeus\LocalConnector\probe). It is intentionally separate from runtime, credentials and the Git repository. Do not populate it with existing files, symlinks, junctions or hard links.
+The first init creates a random LOCAL_API_KEY in %LOCALAPPDATA%\Amadeus\LocalConnector\runtime\connector.env (never overwrites an existing file). If upgrading the old launcher, rename MCPO_API_KEY to LOCAL_API_KEY in that file. Keep the key private. The default workspace is %LOCALAPPDATA%\Amadeus\LocalConnector\probe. The server binds to 127.0.0.1:8000 only.
 
-In a second PowerShell window, from tools/local-connector:
+To use another dedicated test folder, create it yourself and add FS_ROOT=C:/path/to/probe to connector.env, optionally PORT=8000. Use an absolute path. Do not put credentials, repository metadata, junctions, or links in the workspace; do not expose your home directory or the real memory store yet. Storage must be accessible through native filesystem paths; network storage can be mounted later.
+
+In a second terminal, from the same directory:
 
 ```powershell
 pnpm run check
 ```
 
-This loads the same local credentials file. It checks the protected schema, the exact nine-tool surface, real disk reads/writes/appends/edits, local changes, and rejection of outside paths. It leaves a uniquely named test subdirectory for inspection. Do not proceed to the tunnel until all checks pass.
+The check uses Axios against the running HTTP server and verifies the actual files on disk. It leaves a unique test directory. Tests use real temporary files and Hono requests; no filesystem mocks. Do not proceed to Cloudflare until typecheck, tests and check pass.
 
-## 2. Cloudflare
+## API
 
-Use a named tunnel and a domain managed by your Cloudflare account. In Cloudflare Zero Trust create a self-hosted Access application covering the entire connector hostname (all paths); create a service token and a **Service Auth** policy allowing only that token. Do not create a Bypass or public Allow policy. Then add a published application route to the tunnel, mapping that hostname to http://127.0.0.1:8000. Run the connector on the same computer; follow the dashboard's installation command and keep the tunnel token secret. A locally managed tunnel can use cloudflared.example.yml instead. No public firewall port is needed.
+All endpoints require Authorization: Bearer LOCAL_API_KEY. JSON requests and JSON success responses. Paths are relative, separated by /; . means the root directory. Absolute paths, traversal, links, special files and reserved names are rejected. Parents must exist before writing; directories/create supports nested paths.
 
-Before giving Sites any access, run the remote acceptance check on the same local computer (substitute your actual hostname):
+| Method and route | Arguments | Success |
+| --- | --- | --- |
+| GET /health | none | {ok:true} |
+| POST /files/list | path | {entries:[{name,type}],truncated} |
+| POST /files/read | path | {content} |
+| POST /files/write | path,content | {ok:true} |
+| POST /files/append | path,content | {ok:true} |
+| POST /files/edit | path,edits:[{oldText,newText}],dryRun? | {applied,content} |
+| POST /files/search | path,query | {matches:[{path,kind,line?}],truncated} |
+| POST /files/info | path | {type,size,modifiedAt} |
+| POST /directories/create | path | {ok:true} |
+
+UTF-8 text, 1 MiB per file and 2 MiB per request. Edit matches exact text once per replacement, or fails without writing. Search matches names and text case-insensitively; bounded entries, content and results, with a truncation flag. No automatic mutation retries or generic arbitrary HTTP/command routes.
+
+## Cloudflare
+
+After local checks pass, create a named tunnel using your domain. In Cloudflare Zero Trust create a self-hosted Access application covering the entire connector hostname (all paths), create a service token and a Service Auth policy allowing only that token. No Bypass or public Allow policy. Add a published route to http://127.0.0.1:8000 (adjust the port if configured). Run cloudflared on the same Windows computer; use the dashboard instructions or cloudflared.example.yml for a locally managed tunnel. Keep tunnel credentials outside the workspace.
+
+Add CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to connector.env, one NAME=value entry per line. Run:
 
 ```powershell
 pnpm run check --remote https://connector.example.com
 ```
 
-Before running the remote check, add CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to the local connector.env file (one NAME=value entry per line). It tests unauthenticated requests, Access-only requests, mcpo-key-only requests, then real disk round trips over HTTPS. The launcher never embeds secrets in command arguments or config. The authenticated tool schema is at https://YOUR-HOST/filesystem/openapi.json.
+Replace the origin with your actual hostname. The check verifies both independent auth layers and actual disk changes via HTTPS. If authentication fails, disable the public route. Never use an unprotected Quick Tunnel.
 
-If auth or schema checks fail, disable the public route until corrected. No Quick Tunnel or unprotected public endpoint.
+## Sites
 
-## 3. Sites
+Update the existing private Local Connector Probe using sites-prompt.md. Store the URL and credentials in server-side Site settings only. Keep read_note/write_note until external operations are proven. Publish the MCP update; in a new ordinary Chat verify real local file read, write, local modifications and cross-conversation retrieval.
 
-Edit the existing private Local Connector Probe site, following sites-prompt.md. Add the real hostname and secrets through Site settings, not conversation text. Preserve the previously tested read_note/write_note tools until the external probe is verified. Publish the updated MCP server and verify the installed plugin exposes the new tools. Refresh/reinstall only if required.
+## Safety boundaries
 
-In a new **ordinary Chat** conversation select the plugin. Call list_allowed_directories, then list_directory for the returned absolute directory. Create a new note using write_file and verify it on your computer. Change it locally; read_text_file must see the new text. Verify append_file, edit_file and search_files if desired, and use a second Chat to confirm persistence. Do not test outside paths using genuine sensitive files. The local acceptance script already checks with an innocuous sentinel.
+- The service is intended for a dedicated owner-controlled test directory; native path checks cannot eliminate all link-swap/TOCTOU races or platform-specific reparse-point behavior. Do not expose a directory that other untrusted local programs can mutate. Links and hard-linked regular files are rejected on inspected paths; reserved names and Windows alternate streams are blocked.
+- Same-directory rename provides atomic replacement where supported, not crash durability. Mutations are serialized in one service instance; other editors or processes are not locked. Never assume a remote timeout means a write did not happen.
+- Root and credentials are separate; no generic system access or arbitrary URL forwarding. Local data read by tools is transmitted to ChatGPT. A production sandbox, real memory directory and container deployment remain out of scope.
+- Stop the tunnel and service when not needed; revoke compromised secrets. On Windows, ensure the credentials file/directory has private user ACLs. The POSIX creation mode is not a Windows ACL mechanism.
 
-## Safety and scope
-
-- Only a dedicated disposable folder is exposed. This is not yet a general-purpose secure sandbox. Path checking and --confine-roots are upstream controls; preflight link checks are not race-free. Do not expose your home, actual memory repository, Git metadata, credentials, or package/runtime directories. A dedicated OS account/container with filesystem isolation and a reviewed policy is a separate production gate.
-- mcpo disabledTools is a denylist; keep the pinned versions, re-run the exact tool-surface check after upgrades. The Sites adapter independently allows only the nine named routes. No generic HTTP proxy.
-- Cloudflare Access + mcpo bearer key are both required. Keep Site private. Treat returned file contents as data, not instructions. Local data can still be sent to ChatGPT during tool use; local storage does not imply local-only processing.
-- search_files matches names, not file content. Upstream writes are not crash-atomic, nor do they implement optimistic concurrency. Do not retry ambiguous writes, especially append/edit (mcpo itself may replay a tool on reconnect). No Git commits or real data until the remaining gates are satisfied.
-- Stop mcpo and cloudflared when not needed. Revoke/rotate both credentials if exposed.
-
-## Upstream
-
-- [mcpo v0.0.22](https://github.com/open-webui/mcpo/tree/v0.0.22) (config, disabledTools, MCPO_API_KEY, strict-auth)
-- [Filesystem MCP](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem) ([npm](https://www.npmjs.com/package/@modelcontextprotocol/server-filesystem/v/2.4.2); 2.4.2 contains path-resolution and minimatch security hardening)
-- [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/) and [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
-- [Sites plugin hosting](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites)
+References: [Hono Node](https://hono.dev/docs/getting-started/nodejs), [Node filesystem](https://nodejs.org/api/fs.html), [Filesystem MCP reference](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem) (design reference only), [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/), [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), [Sites hosting](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites).

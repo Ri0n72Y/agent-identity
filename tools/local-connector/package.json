@@ -9,7 +9,8 @@
     "init": "node src/init.ts",
     "start": "node src/start.ts",
     "check": "node src/check.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/connector.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

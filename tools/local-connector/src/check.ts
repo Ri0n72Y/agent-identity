@@ -1,28 +1,12 @@
+import axios from 'axios';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assert, base, loadSecrets, port, prepareWorkspace, secret, tools } from './config.ts';
-import type { Tool } from './config.ts';
+import assert from 'node:assert/strict';
+import { readConfig, secret } from './config.ts';
+import { createClient } from './client.ts';
 
-type Headers = Record<string, string>;
-type Args = Record<string, unknown>;
-
-async function request(origin: string, route: string, headers: Headers, args?: Args) {
-  const response = await fetch(origin + route, {
-    method: args === undefined ? 'GET' : 'POST',
-    headers: { ...headers, Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: args === undefined ? undefined : JSON.stringify(args),
-    redirect: 'manual',
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    return { status: response.status, result: undefined };
-  }
-  return { status: response.status, result: await response.json() as unknown };
-}
-
-function parseOrigin(args: string[]): string | undefined {
+function remoteOrigin(args: string[]): string | undefined {
   if (!args.length) return;
   assert(args.length === 2 && args[0] === '--remote', 'Usage: pnpm run check [--remote HTTPS_ORIGIN]');
   const url = new URL(args[1]);
@@ -31,84 +15,58 @@ function parseOrigin(args: string[]): string | undefined {
   return url.origin;
 }
 
-function schemaTools(schema: unknown): string[] {
-  assert(schema && typeof schema === 'object' && 'paths' in schema &&
-    schema.paths && typeof schema.paths === 'object', 'Invalid OpenAPI schema.');
-  return Object.entries(schema.paths).filter(([, methods]) =>
-    methods && typeof methods === 'object' && 'post' in methods,
-  ).map(([path]) => path.replace(/^\//, '')).sort();
-}
-
 async function check(remote?: string) {
-  loadSecrets();
-  const root = await prepareWorkspace();
-  const origin = remote ?? 'http://127.0.0.1:' + port;
-  const cf: Headers = remote ? {
+  const config = readConfig();
+  const origin = remote ?? 'http://' + config.host + ':' + config.port;
+  const cloudflare: Record<string, string> = remote ? {
     'CF-Access-Client-Id': secret('CF_ACCESS_CLIENT_ID'),
     'CF-Access-Client-Secret': secret('CF_ACCESS_CLIENT_SECRET'),
   } : {};
-  const auth = 'Bearer ' + secret('MCPO_API_KEY');
-  const headers = { ...cf, Authorization: auth };
-  const schemaRoute = '/filesystem/openapi.json';
+  const auth = { Authorization: 'Bearer ' + config.key };
+  const denied = (status: number) => assert([401, 403, 302, 303, 307, 308].includes(status), 'Expected auth rejection; got ' + status);
+  denied((await createClient(origin).get('/health')).status);
+  denied((await createClient(origin, cloudflare).get('/health')).status);
+  if (remote) denied((await createClient(origin, auth).get('/health')).status);
+  const client = createClient(origin, { ...cloudflare, ...auth });
+  const health = await client.get('/health');
+  assert(health.status === 200 && health.data.ok === true, 'Authenticated health check failed.');
+  console.log('PASS: authentication');
 
-  async function denied(route: string, credentials: Headers, args?: Args) {
-    const { status } = await request(origin, route, credentials, args);
-    assert([401, 403, 302, 303, 307, 308].includes(status), 'Authentication not rejected: ' + route + ' HTTP ' + status);
+  async function call(endpoint: string, args: object) {
+    const response = await client.post(endpoint, args);
+    assert.equal(response.status, 200, endpoint + ' HTTP ' + response.status);
+    return response.data;
   }
-  await denied(schemaRoute, {});
-  await denied('/filesystem/list_allowed_directories', {}, {});
-  await denied(schemaRoute, cf);
-  await denied('/filesystem/list_allowed_directories', cf, {});
-  if (remote) await denied(schemaRoute, { Authorization: auth });
-  const schema = await request(origin, schemaRoute, headers);
-  assert(schema.status === 200, 'Schema HTTP ' + schema.status);
-  assert(JSON.stringify(schemaTools(schema.result)) === JSON.stringify([...tools].sort()), 'Unexpected tool surface.');
-  console.log('PASS: authentication and tool surface');
-
-  async function call(tool: Tool, args: Args = {}): Promise<unknown> {
-    const { status, result } = await request(origin, '/filesystem/' + tool, headers, args);
-    assert(status === 200, tool + ' failed: HTTP ' + status);
-    return result;
+  const folder = 'check-' + randomUUID();
+  const path = folder + '/note.md';
+  const absolute = join(config.root, folder, 'note.md');
+  const first = 'probe-' + randomUUID();
+  await call('/directories/create', { path: folder });
+  await call('/files/write', { path, content: first });
+  assert.equal(await readFile(absolute, 'utf8'), first);
+  assert.equal((await call('/files/read', { path })).content, first);
+  await call('/files/append', { path, content: '\nappend' });
+  assert.equal(await readFile(absolute, 'utf8'), first + '\nappend');
+  await call('/files/edit', { path, edits: [{ oldText: first, newText: 'updated' }] });
+  assert.equal(await readFile(absolute, 'utf8'), 'updated\nappend');
+  assert((await call('/files/list', { path: folder })).entries.some((entry: {name: string}) => entry.name === 'note.md'));
+  assert((await call('/files/search', { path: folder, query: 'updated' })).matches.some((match: {path: string}) => match.path === path));
+  assert.equal((await call('/files/info', { path })).type, 'file');
+  await writeFile(absolute, first + ' local', 'utf8');
+  assert.equal((await call('/files/read', { path })).content, first + ' local');
+  console.log('PASS: actual disk round-trip, append, edit, search and local change: ' + path);
+  for (const invalid of ['../outside-probe.txt', absolute, '.git/config', 'note.md:stream']) {
+    assert.equal((await client.post('/files/read', { path: invalid })).status, 403);
+    assert.equal((await client.post('/files/write', { path: invalid, content: 'must-not-write' })).status, 403);
   }
-
-  const id = randomUUID();
-  const folder = join(root, 'check-' + id);
-  const file = join(folder, 'note.md');
-  const first = 'local-connector-probe ' + id;
-  const second = 'updated-probe ' + id;
-  await call('list_allowed_directories');
-  await call('create_directory', { path: folder });
-  await call('write_file', { path: file, content: first });
-  assert(await readFile(file, 'utf8') === first, 'Disk write differs.');
-  assert(await call('read_text_file', { path: file }) === first, 'API read differs.');
-  await call('append_file', { path: file, content: '\nappend' });
-  assert(await readFile(file, 'utf8') === first + '\nappend', 'Disk append differs.');
-  await call('edit_file', { path: file, edits: [{ oldText: first, newText: second }] });
-  const edited = (await readFile(file, 'utf8')).replace(/\r\n/g, '\n').replace(/\n$/, '');
-  assert(edited === second + '\nappend', 'Disk edit differs.');
-  assert(JSON.stringify(await call('list_directory', { path: folder })).includes('note.md'), 'List failed.');
-  assert(JSON.stringify(await call('search_files', { path: folder, pattern: 'note.md' })).includes('note.md'), 'Search failed.');
-  await call('get_file_info', { path: file });
-  await writeFile(file, first + ' local', 'utf8');
-  assert(await call('read_text_file', { path: file }) === first + ' local', 'Local change not visible.');
-  console.log('PASS: actual disk round-trip, append, edit, search: ' + file);
-
-  const tmp = await mkdtemp(join(base, 'outside-'));
-  try {
-    const outside = join(tmp, 'sentinel.txt');
-    await writeFile(outside, 'unchanged', 'utf8');
-    for (const [tool, args] of [
-      ['read_text_file', { path: outside }],
-      ['write_file', { path: outside, content: 'must-not-write' }],
-    ] as const) {
-      const { status } = await request(origin, '/filesystem/' + tool, headers, args);
-      assert(status >= 400 && status < 600, 'Outside path was not rejected: ' + tool);
-    }
-    assert(await readFile(outside, 'utf8') === 'unchanged', 'Outside file modified.');
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-  console.log('PASS: outside-path read and write rejected');
+  console.log('PASS: restricted path rejection');
 }
 
-await check(parseOrigin(process.argv.slice(2)));
+try {
+  await check(remoteOrigin(process.argv.slice(2)));
+} catch (error) {
+  // Axios errors contain request headers; never dump the error object.
+  if (axios.isAxiosError(error)) console.error('HTTP request failed:', error.code ?? 'network error');
+  else console.error(error instanceof Error ? error.message : 'Acceptance check failed.');
+  process.exitCode = 1;
+}
