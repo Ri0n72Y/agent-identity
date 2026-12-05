@@ -5,17 +5,19 @@ import { mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFileSystem } from '../src/filesystem/local.ts';
+import { FileError } from '../src/filesystem/types.ts';
+import { createTspService } from '../src/tsp/service.ts';
 import { createApp } from '../src/app.ts';
 
 const key = 'test-key-'.repeat(4);
 
 async function fixture(t: TestContext) {
-  const dir = await mkdtemp(join(tmpdir(), 'connector-'));
+  const dir = await mkdtemp(join(tmpdir(), 'memory-'));
   const root = join(dir, 'workspace');
   await mkdir(root);
   t.after(() => rm(dir, { recursive: true, force: true }));
   const fs = await createFileSystem(root);
-  const app = createApp(fs, key);
+  const app = createApp(createTspService(fs), key);
   function post(endpoint: string, args: object, authenticated = true) {
     return app.request(endpoint, {
       method: 'POST',
@@ -31,28 +33,54 @@ async function fixture(t: TestContext) {
   return { dir, root, fs, post, call };
 }
 
-test('HTTP operations change real files; search and edit use actual content', async t => {
-  const { root, post, call } = await fixture(t);
-  const path = 'nested/notes.md';
-  await call('/directories/create', { path: 'nested' });
-  await call('/files/write', { path, content: '你好\nhello' });
-  await call('/files/append', { path, content: '\nworld' });
-  const edits = [{ oldText: 'hello', newText: 'updated' }];
-  const dry = await call('/files/edit', { path, edits, dryRun: true });
-  assert.equal(dry.applied, false);
-  assert.equal(await readFile(join(root, path), 'utf8'), '你好\nhello\nworld');
-  await call('/files/edit', { path, edits });
-  assert.equal((await call('/files/read', { path })).content, '你好\nupdated\nworld');
-  assert.deepEqual((await call('/files/list', { path: 'nested' })).entries, [{ name: 'notes.md', type: 'file' }]);
-  assert.deepEqual((await call('/files/search', { path: '.', query: 'updated' })).matches, [{ path, kind: 'content', line: 2 }]);
-  await writeFile(join(root, path), 'changed locally', 'utf8');
-  assert.equal((await call('/files/read', { path })).content, 'changed locally');
-  assert.equal((await post('/files/edit', { path, edits })).status, 409);
-  assert.equal(await readFile(join(root, path), 'utf8'), 'changed locally');
+test('TSP preserves exact DSH records, replaces one turn, and restores paginated numeric order', async t => {
+  const { root, call, post } = await fixture(t);
+  const sessionId = 'a/会话';
+  const record = { sessionId, turn: 2, summary: '我记录了第二轮。' };
+  const next = { sessionId, turn: 10, summary: '我记录了第十轮。' };
+  const other = { sessionId: 'other', turn: 2, summary: '独立会话' };
+  await call('/tsp/write', next);
+  await call('/tsp/write', record);
+  await call('/tsp/write', other);
+  const revised = { ...record, summary: '修订' };
+  await call('/tsp/write', revised);
+  const path = join(root, 'tsp', 'turn-summary', '612fe4bc9ae8af9d', '2.json');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
+  assert.deepEqual(await call('/tsp/get', { sessionId, turn: 2 }), { records: [revised], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revised, next], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [next], nextBeforeTurn: 10 });
+  assert.deepEqual(await call('/tsp/get', { sessionId, beforeTurn: 10 }), { records: [revised], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId: 'other' }), { records: [other], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId: 'missing' }), { records: [], nextBeforeTurn: null });
+  assert.equal((await post('/tsp/get', { sessionId, turn: 3 })).status, 404);
+  // Recreate the service to verify that no in-memory record cache is required.
+  assert.deepEqual(await createTspService(await createFileSystem(root)).get({ sessionId, turn: 2 }),
+    { records: [revised], nextBeforeTurn: null });
+  assert.equal((await post('/tsp/write', { ...record, summary: '  ' })).status, 400);
+  assert.equal((await post('/tsp/write', { ...record, extra: true })).status, 400);
+  assert.equal((await post('/tsp/write', { ...record, turn: 0 })).status, 400);
+  assert.equal((await post('/tsp/write', { ...record, sessionId: '\ud800' })).status, 400);
+  assert.equal((await post('/tsp/write', { ...record, sessionId: 'x'.repeat(121) })).status, 400);
+  assert.equal((await post('/tsp/write', { ...record, summary: '字'.repeat(400000) })).status, 413);
+  assert.equal((await post('/tsp/write', record, false)).status, 401);
+  assert.equal((await post('/tsp/get', { sessionId, turn: 2 }, false)).status, 401);
+  assert.equal((await post('/tsp/get', { sessionId, turn: 2, limit: 1 })).status, 400);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
+  for (const route of ['/files/list', '/files/read', '/files/write', '/files/append', '/files/edit', '/files/search', '/files/info', '/directories/create']) {
+    assert.equal((await post(route, { path: '.' })).status, 404, route);
+  }
 });
 
-test('auth, traversal, Windows aliases, links, metadata and size limits', async t => {
-  const { dir, root, post, call } = await fixture(t);
+test('TSP rejects persisted identity mismatch rather than returning another Session record', async t => {
+  const { root, call, post } = await fixture(t);
+  await call('/tsp/write', { sessionId: 'a', turn: 1, summary: 'valid' });
+  await writeFile(join(root, 'tsp', 'turn-summary', '61', '1.json'),
+    JSON.stringify({ sessionId: 'b', turn: 1, summary: 'wrong' }));
+  assert.equal((await post('/tsp/get', { sessionId: 'a', turn: 1 })).status, 500);
+});
+
+test('filesystem service refuses traversal, Windows aliases, links and metadata', async t => {
+  const { dir, root, fs } = await fixture(t);
   const outside = join(dir, 'outside.txt');
   await writeFile(outside, 'outside');
   await mkdir(join(root, '.git'));
@@ -61,24 +89,24 @@ test('auth, traversal, Windows aliases, links, metadata and size limits', async 
   await writeFile(join(dir, 'other', 'note.md'), 'outside');
   await symlink(join(dir, 'other'), join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
   await link(outside, join(root, 'hardlink'));
-  assert.equal((await post('/files/write', { path: 'unauth.md', content: 'no' }, false)).status, 401);
+  const forbidden = (error: unknown) => error instanceof FileError && error.status === 403;
   for (const path of ['../outside.txt', outside, 'C:/Windows/test', 'CON.txt', 'note.md:stream', 'x\\..\\a', '.git/config', 'linked/note.md', 'hardlink']) {
-    assert.equal((await post('/files/read', { path })).status, 403, path);
-    assert.equal((await post('/files/write', { path, content: 'no' })).status, 403, path);
+    await assert.rejects(fs.read(path), forbidden);
+    await assert.rejects(fs.write(path, 'no'), forbidden);
   }
   assert.equal(await readFile(outside, 'utf8'), 'outside');
   assert.equal(await readFile(join(dir, 'other', 'note.md'), 'utf8'), 'outside');
-  assert.deepEqual((await call('/files/list', { path: '.' })).entries, []);
-  assert.equal((await post('/files/write', { path: 'large.txt', content: '字'.repeat(400000) })).status, 413);
-  assert.equal((await post('/files/read', { path: '' })).status, 400);
+  assert.deepEqual((await fs.list('.')).entries, []);
 });
 
-test('concurrent append calls preserve each update and ambiguous edit is rejected', async t => {
-  const { fs, root } = await fixture(t);
-  await fs.write('note.md', '');
-  await Promise.all(['a\n', 'b\n', 'c\n'].map(content => fs.append('note.md', content)));
-  assert.equal(await readFile(join(root, 'note.md'), 'utf8'), 'a\nb\nc\n');
-  await fs.write('note.md', 'same same');
-  await assert.rejects(fs.edit('note.md', [{ oldText: 'same', newText: 'other' }]));
-  assert.equal(await fs.read('note.md'), 'same same');
+test('TSP never follows a linked session directory', async t => {
+  const { root, dir, fs, post } = await fixture(t);
+  const outside = join(dir, 'other');
+  await mkdir(outside);
+  await fs.mkdir('tsp/turn-summary');
+  await symlink(outside, join(root, 'tsp', 'turn-summary', '61'), process.platform === 'win32' ? 'junction' : 'dir');
+  await writeFile(join(outside, '1.json'), 'outside');
+  assert.equal((await post('/tsp/write', { sessionId: 'a', turn: 1, summary: 'no' })).status, 403);
+  assert.equal((await post('/tsp/get', { sessionId: 'a', turn: 1 })).status, 403);
+  assert.equal(await readFile(join(outside, '1.json'), 'utf8'), 'outside');
 });

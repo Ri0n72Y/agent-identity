@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { readConfig, secret } from './config.ts';
@@ -40,29 +40,22 @@ async function check(remote?: string) {
     assert.equal(response.status, 200, endpoint + ' HTTP ' + response.status);
     return response.data;
   }
-  const folder = 'check-' + randomUUID();
-  const path = folder + '/note.md';
-  const absolute = join(config.root, folder, 'note.md');
-  const first = 'probe-' + randomUUID();
-  await call('/directories/create', { path: folder });
-  await call('/files/write', { path, content: first });
-  assert.equal(await readFile(absolute, 'utf8'), first);
-  assert.equal((await call('/files/read', { path })).content, first);
-  await call('/files/append', { path, content: '\nappend' });
-  assert.equal(await readFile(absolute, 'utf8'), first + '\nappend');
-  await call('/files/edit', { path, edits: [{ oldText: first, newText: 'updated' }] });
-  assert.equal(await readFile(absolute, 'utf8'), 'updated\nappend');
-  assert((await call('/files/list', { path: folder })).entries.some((entry: {name: string}) => entry.name === 'note.md'));
-  assert((await call('/files/search', { path: folder, query: 'updated' })).matches.some((match: {path: string}) => match.path === path));
-  assert.equal((await call('/files/info', { path })).type, 'file');
-  await writeFile(absolute, first + ' local', 'utf8');
-  assert.equal((await call('/files/read', { path })).content, first + ' local');
-  console.log('PASS: actual disk round-trip, append, edit, search and local change: ' + path);
-  for (const invalid of ['../outside-probe.txt', absolute, '.git/config', 'note.md:stream']) {
-    assert.equal((await client.post('/files/read', { path: invalid })).status, 403);
-    assert.equal((await client.post('/files/write', { path: invalid, content: 'must-not-write' })).status, 403);
-  }
-  console.log('PASS: restricted path rejection');
+  const sessionId = 'check-' + randomUUID();
+  const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。' };
+  const absolute = join(config.root, 'tsp', 'turn-summary', Buffer.from(sessionId, 'utf8').toString('hex'), '7.json');
+  await call('/tsp/write', record);
+  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), record);
+  assert.deepEqual((await call('/tsp/get', { sessionId, turn: 7 })).records, [record]);
+  const next = { ...record, turn: 10, summary: '我记录了下一轮。' };
+  await call('/tsp/write', next);
+  const revised = { ...record, summary: '我修订了第七轮。' };
+  await call('/tsp/write', revised);
+  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), revised);
+  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revised, next], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [next], nextBeforeTurn: 10 });
+  assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
+  assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
+  console.log('PASS: real TSP JSON round-trip, replacement, ordering, pagination and closed file routes: ' + sessionId);
 }
 
 try {

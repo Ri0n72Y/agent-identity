@@ -2,7 +2,7 @@
 
 Amadeus Memory is a harness-independent memory and continuity service in development. A private ChatGPT Sites MCP plugin calls its local HTTP service via Cloudflare Tunnel, with bearer authentication and optional Cloudflare Access. The service uses Hono, Zod, native Node filesystem and Axios for acceptance checks. The filesystem service is injected into the HTTP application; the configured storage directory is independent of the application code.
 
-No local MCP SDK, mcpo, Python, Git writes, UI or Docker configuration. Start with disposable data only. Ordinary Chat has successfully invoked the Sites probe and reached the local /health endpoint over the tunnel (HTTP 200). Semantic TSP and memory contracts are not implemented yet. The existing file HTTP API is transitional test infrastructure, not the intended MCP interface. Disk round-trip and post-rename runtime checks remain acceptance gates.
+No local MCP SDK, mcpo, Python, Git writes, UI or Docker configuration. Start with disposable data only. Ordinary Chat has successfully invoked the Sites probe and reached the local /health endpoint over the tunnel (HTTP 200). TSP write/get contracts are implemented against the three-field record in dsh-tsp PR #29. Generic file HTTP routes have been removed; filesystem operations are internal. Other memory contracts remain undefined. TSP disk round-trip and runtime checks remain acceptance gates.
 
 ## Rename migration (from tools/local-connector)
 
@@ -49,23 +49,30 @@ pnpm run check
 
 The check uses Axios against the running HTTP server and verifies the actual files on disk. It leaves a unique test directory. Tests use real temporary files and Hono requests; no filesystem mocks. Do not proceed to Cloudflare until typecheck, tests and check pass.
 
-## Transitional file API (test workspace only)
+## TSP API
 
-All endpoints require Authorization: Bearer LOCAL_API_KEY. JSON requests and JSON success responses. Paths are relative, separated by /; . means the root directory. Absolute paths, traversal, links, special files and reserved names are rejected. Parents must exist before writing; directories/create supports nested paths.
+All endpoints require Authorization: Bearer LOCAL_API_KEY. JSON requests and responses.
 
 | Method and route | Arguments | Success |
 | --- | --- | --- |
 | GET /health | none | {ok:true} |
-| POST /files/list | path | {entries:[{name,type}],truncated} |
-| POST /files/read | path | {content} |
-| POST /files/write | path,content | {ok:true} |
-| POST /files/append | path,content | {ok:true} |
-| POST /files/edit | path,edits:[{oldText,newText}],dryRun? | {applied,content} |
-| POST /files/search | path,query | {matches:[{path,kind,line?}],truncated} |
-| POST /files/info | path | {type,size,modifiedAt} |
-| POST /directories/create | path | {ok:true} |
+| POST /tsp/write | sessionId,turn,summary | {ok:true} |
+| POST /tsp/get | sessionId,turn | {records:[record],nextBeforeTurn:null} |
+| POST /tsp/get | sessionId, optional beforeTurn, optional limit | {records:[record,...],nextBeforeTurn:number or null} |
 
-UTF-8 text, 1 MiB per file and 2 MiB per request. Edit matches exact text once per replacement, or fails without writing. Search matches names and text case-insensitively; bounded entries, content and results, with a truncation flag. No automatic mutation retries or generic arbitrary HTTP/command routes.
+A TSP record has exactly three fields, matching [DSH TSP PR #29](https://github.com/Ri0n72Y/agent-identity/pull/29):
+
+```json
+{"sessionId":"example-session","turn":7,"summary":"我根据用户的请求完成了……"}
+```
+
+The caller supplies a stable, globally unique Session ID (use the real Harness ID if available) and positive safe-integer turn number. A normal Chat tool does not automatically receive those identifiers; use an explicit, stable caller-supplied ID and turn number if the platform does not expose them. Never fabricate a native Session identity or pretend a manually assigned turn is the native sequence. A summary describes one completed turn in first person: user request, actual tools and results, failed attempts and concise causes, and the final response or deliverable. Earlier turns are context, not part of the selected turn. No server-side model call or automatic triggering.
+
+Write creates or replaces exactly that Session/turn. Records are pretty-printed JSON with newline under FS_ROOT/tsp/turn-summary/<UTF-8-hex-session-id>/<turn>.json, compatible with the DSH record layout (different configured root). No index, extra record fields or automatic retry. A single record is limited to 1 MiB serialized JSON; Session IDs must be nonblank, well-formed Unicode and at most 120 UTF-8 bytes. These are local transport/storage constraints, not new TSP fields.
+
+Get with turn returns that record or HTTP 404. Without turn, returns the most recent up to limit (default 10, max 20), ordered oldest to newest, with a roughly 4 MiB record payload budget. For an older page pass nextBeforeTurn as beforeTurn (exclusive); null means no more older records. Missing sessions return an empty page. The existing filesystem listing is bounded at 1000 entries; larger directories return HTTP 409 for page queries rather than silently returning an incorrect latest page. Exact reads remain available. Malformed or mismatched persisted records fail rather than being silently skipped.
+
+A bearer key grants access to all configured TSP sessions; Session ID is not an authorization boundary. Use disposable data only until real identity/project isolation is designed. No generic file or arbitrary path HTTP routes.
 
 ## Cloudflare
 
@@ -79,7 +86,7 @@ Replace the origin with your actual hostname. The check verifies bearer authenti
 
 ## Sites
 
-Rename the existing private Local Connector Probe to Amadeus Memory using sites-prompt.md. Preserve the installed Site, server-side secrets and ping_local. Do not register generic file operations as MCP tools. Semantic TSP and memory tools will be defined against their own protocols; do not invent schemas. After publishing the rename, verify ping_local in ordinary Chat.
+Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Register write_tsp and get_tsp, not generic file tools. After the local checks pass and the MCP update is published, verify actual JSON persistence and retrieval in ordinary Chat. Other memory tools are deferred.
 
 ## Safety boundaries
 

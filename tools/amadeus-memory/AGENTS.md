@@ -4,7 +4,7 @@
 
 Amadeus Memory is a harness-independent memory and continuity service. Ordinary ChatGPT Web currently reaches its local HTTP service through a private Sites MCP plugin and Cloudflare Tunnel. Cloudflare Access is optional. The current target is Windows with Node.js 26 and pnpm.
 
-Expose domain-level TSP and memory operations, not physical file paths, to Agents. Keep protocol semantics in the owning domain service and storage details in FileSystemService. Do not invent TSP or memory schemas; recover the agreed protocol before implementation. The existing generic file HTTP routes are transitional probe infrastructure; do not register them as MCP tools or expose real memory through them. Do not introduce Docker configuration, UI, a local MCP server, mcpo, Python, Git persistence or agent orchestration for the current scope.
+Expose domain-level TSP and memory operations, not physical file paths, to Agents. Keep protocol semantics in the owning domain service and storage details in FileSystemService. Do not invent TSP or memory schemas; recover the agreed protocol before implementation. Generic file HTTP routes are removed; keep filesystem operations internal. The TSP contract follows dsh-tsp PR #29: exactly sessionId, turn and summary; repeated writes replace only the selected turn. Do not invent additional persisted fields. Do not introduce Docker configuration, UI, a local MCP server, mcpo, Python, Git persistence or agent orchestration for the current scope.
 
 ## Engineering
 
