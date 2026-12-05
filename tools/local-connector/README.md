@@ -4,35 +4,29 @@ Status: integration candidate; ordinary Chat -> Sites hosted MCP read/write was 
 
 Architecture: ChatGPT Chat -> private Sites-hosted MCP -> Cloudflare Access / Tunnel -> mcpo -> official Filesystem MCP (stdio) -> dedicated local test directory.
 
-No memory model, Git writes, command execution, custom filesystem implementation or model API. The launcher and acceptance script use Python's standard library. The pinned upstream components do the real work.
+No memory model, Git writes, command execution, custom filesystem implementation or model API. The launcher and acceptance scripts use TypeScript with Node.js 26 built-ins. pnpm manages the local npm package. uvx remains only to run upstream mcpo. The pinned upstream components do the real work.
 
 ## 1. Local service (Windows, PowerShell)
 
-Install Node.js 24+, uv and cloudflared from their official distributions. Use a dedicated non-admin account where practical. The following installs the pinned npm package outside the repository and outside the shared test directory.
+Install Node.js 26+, pnpm, uv and cloudflared from their official distributions. Use a dedicated non-admin account where practical. From the repository:
 
 ```powershell
-$runtime = "$env:LOCALAPPDATA\Amadeus\LocalConnector\runtime"
-New-Item -ItemType Directory -Force $runtime | Out-Null
-npm.cmd install --prefix $runtime --save-exact @modelcontextprotocol/server-filesystem@2.4.2
 cd tools/local-connector
-uv run --no-project --python 3.12 python -c "import secrets; print(secrets.token_urlsafe(32))"
+pnpm install --no-frozen-lockfile
+pnpm run typecheck
+pnpm run init
+pnpm run start
 ```
 
-Store the generated random API key in your password manager. Do not send it in a chat or commit it. In the same directory:
-
-```powershell
-uv run --no-project --python 3.12 connector.py start
-```
-
-Enter the API key when prompted. Leave the service running. It binds only to 127.0.0.1:8000 and starts mcpo 0.0.22, which exposes the filesystem tool API at /filesystem. The actual shared directory is printed at startup (on Windows: %LOCALAPPDATA%\Amadeus\LocalConnector\probe). It is intentionally separate from runtime, credentials and the Git repository. Do not populate it with existing files, symlinks, junctions or hard links.
+The init command creates a random key in %LOCALAPPDATA%\Amadeus\LocalConnector\runtime\connector.env if absent (and never replaces an existing key). Keep it private; the file is outside the repository and exposed directory. Copy the key only to your password manager or the private Sites secret settings. Node runs TypeScript directly, without a build or tsx. uvx runs the upstream mcpo distribution; no custom Python code. Leave the service running. It binds only to 127.0.0.1:8000 and starts mcpo 0.0.22, which exposes the filesystem tool API at /filesystem. The actual shared directory is printed at startup (on Windows: %LOCALAPPDATA%\Amadeus\LocalConnector\probe). It is intentionally separate from runtime, credentials and the Git repository. Do not populate it with existing files, symlinks, junctions or hard links.
 
 In a second PowerShell window, from tools/local-connector:
 
 ```powershell
-uv run --no-project --python 3.12 connector.py check
+pnpm run check
 ```
 
-Enter the same key. This checks the protected schema, the exact nine-tool surface, real disk reads/writes/appends/edits, local changes, and rejection of outside paths. It leaves a uniquely named test subdirectory for inspection. Do not proceed to the tunnel until all checks pass.
+This loads the same local credentials file. It checks the protected schema, the exact nine-tool surface, real disk reads/writes/appends/edits, local changes, and rejection of outside paths. It leaves a uniquely named test subdirectory for inspection. Do not proceed to the tunnel until all checks pass.
 
 ## 2. Cloudflare
 
@@ -41,10 +35,10 @@ Use a named tunnel and a domain managed by your Cloudflare account. In Cloudflar
 Before giving Sites any access, run the remote acceptance check on the same local computer (substitute your actual hostname):
 
 ```powershell
-uv run --no-project --python 3.12 connector.py check --remote https://connector.example.com
+pnpm run check --remote https://connector.example.com
 ```
 
-Supply the Cloudflare Access client ID, client secret, and the same mcpo key at the prompts. It tests unauthenticated requests, Access-only requests, mcpo-key-only requests, then real disk round trips over HTTPS. The launcher never embeds secrets in command arguments or config. The authenticated tool schema is at https://YOUR-HOST/filesystem/openapi.json.
+Before running the remote check, add CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to the local connector.env file (one NAME=value entry per line). It tests unauthenticated requests, Access-only requests, mcpo-key-only requests, then real disk round trips over HTTPS. The launcher never embeds secrets in command arguments or config. The authenticated tool schema is at https://YOUR-HOST/filesystem/openapi.json.
 
 If auth or schema checks fail, disable the public route until corrected. No Quick Tunnel or unprotected public endpoint.
 
