@@ -1,0 +1,9 @@
+# Optional locally managed named tunnel. Substitute your own values.
+# Configure Access Service Auth for the ENTIRE hostname before publishing DNS.
+# Never commit the actual credentials file or tunnel token.
+tunnel: YOUR-TUNNEL-UUID
+credentials-file: C:/path/to/private/YOUR-TUNNEL-UUID.json
+ingress:
+  - hostname: connector.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404
