@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const base = resolve(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share'), 'Amadeus', 'LocalConnector');
 export const defaultRoot = join(base, 'probe');
@@ -20,10 +20,22 @@ export function secret(name: string): string {
   return value;
 }
 
+function contains(parent: string, child: string): boolean {
+  const path = relative(parent, child);
+  return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+}
+
 export function readConfig() {
   loadSecrets();
   const root = process.env.FS_ROOT ?? defaultRoot;
   if (!isAbsolute(root)) throw new Error('FS_ROOT must be an absolute directory.');
+  // Refuse accidental exposure of connector.env, including aliased directory paths.
+  const actualRoot = realpathSync(root);
+  const actualRuntime = existsSync(runtime) ? realpathSync(runtime) : runtime;
+  if (contains(actualRoot, actualRuntime) || contains(actualRuntime, actualRoot) ||
+      contains(actualRoot, realpathSync(homedir()))) {
+    throw new Error('FS_ROOT must be a dedicated workspace separate from the home and credentials directories.');
+  }
   const port = Number(process.env.PORT ?? '8000');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT.');
   return { root, port, host: '127.0.0.1', key: secret('LOCAL_API_KEY') };

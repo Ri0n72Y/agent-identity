@@ -187,6 +187,7 @@ export async function createFileSystem(root: string): Promise<FileSystemService>
     list,
     search,
     mkdir: path => mutate(async () => {
+      await locate('.');
       let partial = '';
       for (const part of pathParts(path)) {
         partial = partial ? partial + '/' + part : part;

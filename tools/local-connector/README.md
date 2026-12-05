@@ -19,7 +19,7 @@ pnpm run start
 
 The first init creates a random LOCAL_API_KEY in %LOCALAPPDATA%\Amadeus\LocalConnector\runtime\connector.env (never overwrites an existing file). If upgrading the old launcher, rename MCPO_API_KEY to LOCAL_API_KEY in that file. Keep the key private. The default workspace is %LOCALAPPDATA%\Amadeus\LocalConnector\probe. The server binds to 127.0.0.1:8000 only.
 
-To use another dedicated test folder, create it yourself and add FS_ROOT=C:/path/to/probe to connector.env, optionally PORT=8000. Use an absolute path. Do not put credentials, repository metadata, junctions, or links in the workspace; do not expose your home directory or the real memory store yet. Storage must be accessible through native filesystem paths; network storage can be mounted later.
+To use another dedicated test folder, create it yourself and add FS_ROOT=C:/path/to/probe to connector.env, optionally PORT=8000. Use an absolute path. The service rejects roots overlapping its credential directory or containing the user home directory. Do not put credentials, repository metadata, junctions, or links in the workspace; do not expose your home directory or the real memory store yet. Storage must be accessible through native filesystem paths; network storage can be mounted later.
 
 In a second terminal, from the same directory:
 
