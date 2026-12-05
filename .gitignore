@@ -1,0 +1,5 @@
+# Preserve ignored runtime data and secrets left by the project rename.
+/tools/local-connector/dist/
+/tools/local-connector/node_modules/
+/tools/local-connector/.env
+/tools/local-connector/.env.*

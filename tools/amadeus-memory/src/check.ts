@@ -18,15 +18,18 @@ function remoteOrigin(args: string[]): string | undefined {
 async function check(remote?: string) {
   const config = readConfig();
   const origin = remote ?? 'http://' + config.host + ':' + config.port;
-  const cloudflare: Record<string, string> = remote ? {
+  const useAccess = !!remote && (process.env.CF_ACCESS_CLIENT_ID !== undefined || process.env.CF_ACCESS_CLIENT_SECRET !== undefined);
+  const cloudflare: Record<string, string> = useAccess ? {
     'CF-Access-Client-Id': secret('CF_ACCESS_CLIENT_ID'),
     'CF-Access-Client-Secret': secret('CF_ACCESS_CLIENT_SECRET'),
   } : {};
   const auth = { Authorization: 'Bearer ' + config.key };
   const denied = (status: number) => assert([401, 403, 302, 303, 307, 308].includes(status), 'Expected auth rejection; got ' + status);
   denied((await createClient(origin).get('/health')).status);
-  denied((await createClient(origin, cloudflare).get('/health')).status);
-  if (remote) denied((await createClient(origin, auth).get('/health')).status);
+  if (useAccess) {
+    denied((await createClient(origin, cloudflare).get('/health')).status);
+    denied((await createClient(origin, auth).get('/health')).status);
+  }
   const client = createClient(origin, { ...cloudflare, ...auth });
   const health = await client.get('/health');
   assert(health.status === 200 && health.data.ok === true, 'Authenticated health check failed.');

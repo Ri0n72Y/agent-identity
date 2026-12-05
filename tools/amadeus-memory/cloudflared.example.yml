@@ -1,5 +1,5 @@
 # Optional locally managed named tunnel. Substitute your own values.
-# Configure Access Service Auth for the ENTIRE hostname before publishing DNS.
+# Require application bearer authentication; Access Service Auth is optional.
 # Never commit the actual credentials file or tunnel token.
 tunnel: YOUR-TUNNEL-UUID
 credentials-file: C:/path/to/private/YOUR-TUNNEL-UUID.json

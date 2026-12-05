@@ -7,7 +7,7 @@ const config = readConfig();
 const fs = await createFileSystem(config.root);
 const app = createApp(fs, config.key);
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, info => {
-  console.log('Local Connector: http://' + config.host + ':' + info.port);
+  console.log('Amadeus Memory: http://' + config.host + ':' + info.port);
   console.log('Workspace: ' + config.root);
 });
 process.once('SIGINT', () => server.close());

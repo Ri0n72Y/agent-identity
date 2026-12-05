@@ -28,7 +28,7 @@ export function createApp(fs: FileSystemService, token: string) {
       return c.json({ error: 'Filesystem conflict.' }, 409);
     }
     // Never return absolute paths, credentials, or raw filesystem exception messages.
-    console.error('Local Connector request failed:', typeof code === 'string' ? code : 'unexpected error');
+    console.error('Amadeus Memory request failed:', typeof code === 'string' ? code : 'unexpected error');
     return c.json({ error: 'Filesystem operation failed.' }, 500);
   });
 

@@ -1,10 +1,10 @@
-# AGENTS.md — Local Connector
+# AGENTS.md — Amadeus Memory
 
 ## Purpose and scope
 
-Local Connector lets ordinary ChatGPT Web conversations read and write a designated local workspace through a private Sites MCP plugin, Cloudflare Tunnel + Access, and a local HTTP service. The current target is Windows with Node.js 26 and pnpm.
+Amadeus Memory is a harness-independent memory and continuity service. Ordinary ChatGPT Web currently reaches its local HTTP service through a private Sites MCP plugin and Cloudflare Tunnel. Cloudflare Access is optional. The current target is Windows with Node.js 26 and pnpm.
 
-Keep the connector independent of memory semantics, TSP, Git persistence and agent orchestration. Do not introduce Docker configuration, UI, a local MCP server, mcpo or Python for the current scope. Implement new capabilities only when needed by the actual use case.
+Expose domain-level TSP and memory operations, not physical file paths, to Agents. Keep protocol semantics in the owning domain service and storage details in FileSystemService. Do not invent TSP or memory schemas; recover the agreed protocol before implementation. The existing generic file HTTP routes are transitional probe infrastructure; do not register them as MCP tools or expose real memory through them. Do not introduce Docker configuration, UI, a local MCP server, mcpo, Python, Git persistence or agent orchestration for the current scope.
 
 ## Engineering
 
@@ -23,7 +23,7 @@ Keep the connector independent of memory semantics, TSP, Git persistence and age
 
 ## Safety
 
-- Preserve loopback binding, bearer authentication and Cloudflare Access for remote use. Reject unauthorized requests before performing file operations. Never disclose secrets or raw exceptions containing credentials.
+- Preserve loopback binding and bearer authentication; Cloudflare Access is an optional additional remote security layer. Reject unauthorized requests before performing file operations. Never disclose secrets or raw exceptions containing credentials.
 - Keep all operations within the designated workspace. Preserve traversal, reserved-name, link, special-file and size checks, including Windows-specific cases. Do not treat lexical path checks as a security boundary.
 - Preserve data integrity: serialize in-process mutations, use same-directory replacement where appropriate, and do not automatically retry uncertain writes. Native FS guards are not a race-free sandbox; use a dedicated owner-controlled test directory until the production isolation boundary is established.
 

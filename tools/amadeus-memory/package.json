@@ -1,5 +1,5 @@
 {
-  "name": "@amadeus/local-connector",
+  "name": "@amadeus/memory",
   "private": true,
   "type": "module",
   "engines": {
