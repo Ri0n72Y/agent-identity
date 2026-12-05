@@ -1,0 +1,9 @@
+# Optional locally managed named tunnel. Substitute your own values.
+# Require application bearer authentication; Access Service Auth is optional.
+# Never commit the actual credentials file or tunnel token.
+tunnel: YOUR-TUNNEL-UUID
+credentials-file: C:/path/to/private/YOUR-TUNNEL-UUID.json
+ingress:
+  - hostname: connector.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

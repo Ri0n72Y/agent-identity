@@ -1,0 +1,26 @@
+{
+  "name": "@amadeus/memory",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "init": "node src/init.ts",
+    "start": "node src/start.ts",
+    "check": "node src/check.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/connector.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@hono/zod-validator": "^0.9.1",
+    "axios": "^1.22.0",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.3"
+  }
+}

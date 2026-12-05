@@ -1,0 +1,68 @@
+import axios from 'axios';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+import { readConfig, secret } from './config.ts';
+import { createClient } from './client.ts';
+
+function remoteOrigin(args: string[]): string | undefined {
+  if (!args.length) return;
+  assert(args.length === 2 && args[0] === '--remote', 'Usage: pnpm run check [--remote HTTPS_ORIGIN]');
+  const url = new URL(args[1]);
+  assert(url.protocol === 'https:' && !url.username && !url.password &&
+    url.pathname === '/' && !url.search && !url.hash, 'Expected an HTTPS origin.');
+  return url.origin;
+}
+
+async function check(remote?: string) {
+  const config = readConfig();
+  const origin = remote ?? 'http://' + config.host + ':' + config.port;
+  const useAccess = !!remote && (process.env.CF_ACCESS_CLIENT_ID !== undefined || process.env.CF_ACCESS_CLIENT_SECRET !== undefined);
+  const cloudflare: Record<string, string> = useAccess ? {
+    'CF-Access-Client-Id': secret('CF_ACCESS_CLIENT_ID'),
+    'CF-Access-Client-Secret': secret('CF_ACCESS_CLIENT_SECRET'),
+  } : {};
+  const auth = { Authorization: 'Bearer ' + config.key };
+  const denied = (status: number) => assert([401, 403, 302, 303, 307, 308].includes(status), 'Expected auth rejection; got ' + status);
+  denied((await createClient(origin).get('/health')).status);
+  if (useAccess) {
+    denied((await createClient(origin, cloudflare).get('/health')).status);
+    denied((await createClient(origin, auth).get('/health')).status);
+  }
+  const client = createClient(origin, { ...cloudflare, ...auth });
+  const health = await client.get('/health');
+  assert(health.status === 200 && health.data.ok === true, 'Authenticated health check failed.');
+  console.log('PASS: authentication');
+
+  async function call(endpoint: string, args: object) {
+    const response = await client.post(endpoint, args);
+    assert.equal(response.status, 200, endpoint + ' HTTP ' + response.status);
+    return response.data;
+  }
+  const sessionId = 'check-' + randomUUID();
+  const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。' };
+  const absolute = join(config.root, 'tsp', 'turn-summary', Buffer.from(sessionId, 'utf8').toString('hex'), '7.json');
+  await call('/tsp/write', record);
+  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), record);
+  assert.deepEqual((await call('/tsp/get', { sessionId, turn: 7 })).records, [record]);
+  const next = { ...record, turn: 10, summary: '我记录了下一轮。' };
+  await call('/tsp/write', next);
+  const revised = { ...record, summary: '我修订了第七轮。' };
+  await call('/tsp/write', revised);
+  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), revised);
+  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revised, next], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [next], nextBeforeTurn: 10 });
+  assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
+  assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
+  console.log('PASS: real TSP JSON round-trip, replacement, ordering, pagination and closed file routes: ' + sessionId);
+}
+
+try {
+  await check(remoteOrigin(process.argv.slice(2)));
+} catch (error) {
+  // Axios errors contain request headers; never dump the error object.
+  if (axios.isAxiosError(error)) console.error('HTTP request failed:', error.code ?? 'network error');
+  else console.error(error instanceof Error ? error.message : 'Acceptance check failed.');
+  process.exitCode = 1;
+}
