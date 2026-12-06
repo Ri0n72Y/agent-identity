@@ -8,7 +8,9 @@ import { createFileSystem } from '../src/filesystem/local.ts';
 import { FileError } from '../src/filesystem/types.ts';
 import { createTspService } from '../src/tsp/service.ts';
 import { createApp } from '../src/app.ts';
+import { debug } from '../src/debug.ts';
 import type { DebugLog } from '../src/debug.ts';
+import { createAdminApp } from '../src/admin/app.ts';
 
 const key = 'test-key-'.repeat(4);
 
@@ -145,4 +147,29 @@ test('HTTP diagnostics correlate real persistence, reads and rejection without l
   const logs = JSON.stringify(events);
   assert.ok(!logs.includes(key));
   assert.ok(!logs.includes(summary));
+});
+
+test('local admin serves real terminal assets and incremental logs without exposing them through the API', async t => {
+  const { post } = await fixture(t);
+  const port = 3183;
+  const host = '127.0.0.1:' + port;
+  const admin = await createAdminApp(port);
+  const local = (path: string, headers: Record<string, string> = {}) =>
+    admin.request('http://' + host + path, { headers: { Host: host, ...headers } });
+  assert.equal((await local('/')).status, 200);
+  assert.equal((await local('/vendor/xterm.js')).status, 200);
+  assert.equal((await local('/vendor/fit.js')).status, 200);
+  assert.equal((await local('/logs', { Host: 'external.example' })).status, 403);
+  assert.equal((await local('/logs', { Origin: 'https://external.example' })).status, 403);
+  assert.equal((await local('/logs', { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await local('/logs?after=NaN')).status, 400);
+  const first = await (await local('/logs')).json();
+  const cursor = first.entries.at(-1)?.sequence ?? 0;
+  debug('admin.acceptance', { status: 200 });
+  const result = await (await local('/logs?instance=' + first.instance + '&after=' + cursor)).json();
+  assert.equal(result.reset, false);
+  assert.deepEqual(result.entries.map((entry: { event: string }) => entry.event), ['admin.acceptance']);
+  assert.equal((await post('/logs', {})).status, 404);
+  assert.equal((await local('/tsp/get')).status, 404);
+  assert.equal((await local('/dist/runtime/connector.env')).status, 404);
 });

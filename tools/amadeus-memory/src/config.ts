@@ -38,5 +38,9 @@ export function readConfig() {
   }
   const port = Number(process.env.PORT ?? '8000');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT.');
-  return { root, port, host: '127.0.0.1', key: secret('LOCAL_API_KEY') };
+  const adminPort = Number(process.env.ADMIN_PORT ?? String(port + 1));
+  if (!Number.isInteger(adminPort) || adminPort < 1 || adminPort > 65535 || adminPort === port) {
+    throw new Error('ADMIN_PORT must be a valid port different from PORT.');
+  }
+  return { root, port, adminPort, host: '127.0.0.1', key: secret('LOCAL_API_KEY') };
 }

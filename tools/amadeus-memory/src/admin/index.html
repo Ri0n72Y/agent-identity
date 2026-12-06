@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Amadeus Memory · Debug</title>
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/vendor/xterm.js"></script>
+  <script defer src="/vendor/fit.js"></script>
+  <script defer src="/admin.js"></script>
+</head>
+<body>
+  <header>
+    <div class="identity">
+      <h1>Amadeus Memory</h1>
+      <span class="subtitle">Local diagnostics</span>
+    </div>
+    <div class="controls">
+      <span id="status" role="status" data-state="connecting">Connecting</span>
+      <button id="clear" type="button">Clear view</button>
+    </div>
+  </header>
+  <main>
+    <div class="terminal-heading">
+      <span>DEBUG TERMINAL</span>
+      <span>Read-only · Last 500 events on server</span>
+    </div>
+    <div id="terminal" aria-label="Read-only debug terminal"></div>
+  </main>
+  <footer>Local only · No shell access · Logs are retained in memory until restart</footer>
+</body>
+</html>
