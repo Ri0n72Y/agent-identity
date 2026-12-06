@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
@@ -10,9 +11,11 @@ import type { DebugLog } from './debug.ts';
 import type { TspService } from './tsp/service.ts';
 import { recordSchema, getSchema } from './tsp/protocol.ts';
 
+type AppEnv = { Variables: { requestId: string } };
+
 export function createApp(tsp: TspService, token: string, log: DebugLog = debug) {
   if (token.length < 32) throw new Error('Invalid API key.');
-  const app = new Hono<{ Variables: { requestId: string } }>();
+  const app = new Hono<AppEnv>();
   const trace = (requestId: string): DebugLog =>
     (event, fields) => log(event, { ...fields, requestId });
   // Before authentication so rejected requests are visible too.
@@ -62,16 +65,16 @@ export function createApp(tsp: TspService, token: string, log: DebugLog = debug)
     return c.json({ error: 'Service operation failed.' }, 500);
   });
 
-  app.get('/health', c => c.json({ ok: true }));
-  app.post('/tsp/write', zValidator('json', recordSchema, (result, c) => {
+  function logValidationFailure(result: { success: boolean }, c: Context<AppEnv>): void {
     if (!result.success) trace(c.get('requestId'))('http.validation_failed', { status: 400 });
-  }), async c => {
+  }
+
+  app.get('/health', c => c.json({ ok: true }));
+  app.post('/tsp/write', zValidator<typeof recordSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', recordSchema, logValidationFailure), async c => {
     await tsp.write(c.req.valid('json'), trace(c.get('requestId')));
     return c.json({ ok: true });
   });
-  app.post('/tsp/get', zValidator('json', getSchema, (result, c) => {
-    if (!result.success) trace(c.get('requestId'))('http.validation_failed', { status: 400 });
-  }), async c => {
+  app.post('/tsp/get', zValidator<typeof getSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getSchema, logValidationFailure), async c => {
     return c.json(await tsp.get(c.req.valid('json'), trace(c.get('requestId'))));
   });
   return app;
