@@ -8,16 +8,17 @@ import { createFileSystem } from '../src/filesystem/local.ts';
 import { FileError } from '../src/filesystem/types.ts';
 import { createTspService } from '../src/tsp/service.ts';
 import { createApp } from '../src/app.ts';
+import type { DebugLog } from '../src/debug.ts';
 
 const key = 'test-key-'.repeat(4);
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, log?: DebugLog) {
   const dir = await mkdtemp(join(tmpdir(), 'memory-'));
   const root = join(dir, 'workspace');
   await mkdir(root);
   t.after(() => rm(dir, { recursive: true, force: true }));
   const fs = await createFileSystem(root);
-  const app = createApp(createTspService(fs), key);
+  const app = createApp(createTspService(fs), key, log);
   function post(endpoint: string, args: object, authenticated = true) {
     return app.request(endpoint, {
       method: 'POST',
@@ -109,4 +110,39 @@ test('TSP never follows a linked session directory', async t => {
   assert.equal((await post('/tsp/write', { sessionId: 'a', turn: 1, summary: 'no' })).status, 403);
   assert.equal((await post('/tsp/get', { sessionId: 'a', turn: 1 })).status, 403);
   assert.equal(await readFile(join(outside, '1.json'), 'utf8'), 'outside');
+});
+
+test('HTTP diagnostics correlate real persistence, reads and rejection without logging credentials or summaries', async t => {
+  const events: Array<{ event: string; fields: Parameters<DebugLog>[1] }> = [];
+  const { post, root } = await fixture(t, (event, fields) => events.push({ event, fields }));
+  const summary = 'private-summary-marker';
+  const record = { sessionId: 'debug-session', turn: 1, summary };
+  const path = 'tsp/turn-summary/64656275672d73657373696f6e/1.json';
+  const written = await post('/tsp/write', record);
+  assert.equal(written.status, 200);
+  const requestId = written.headers.get('X-Request-Id');
+  assert.ok(requestId);
+  assert.deepEqual(JSON.parse(await readFile(join(root, path), 'utf8')), record);
+  const writtenEvents = events.filter(e => e.fields?.requestId === requestId);
+  assert.ok(writtenEvents.some(e => e.event === 'tsp.write.complete' && e.fields?.path === path));
+  assert.ok(writtenEvents.some(e => e.event === 'http.response' && e.fields?.status === 200));
+
+  const read = await post('/tsp/get', { sessionId: record.sessionId, turn: 1 });
+  assert.equal(read.status, 200);
+  assert.ok(events.some(e => e.event === 'tsp.read.complete' &&
+    e.fields?.requestId === read.headers.get('X-Request-Id') && e.fields?.path === path));
+
+  const denied = await post('/tsp/write', record, false);
+  assert.equal(denied.status, 401);
+  const deniedEvents = events.filter(e => e.fields?.requestId === denied.headers.get('X-Request-Id'));
+  assert.ok(deniedEvents.some(e => e.event === 'http.response' && e.fields?.status === 401));
+  assert.ok(!deniedEvents.some(e => e.event.startsWith('tsp.')));
+
+  assert.equal((await post('/tsp/write', { ...record, summary: '' })).status, 400);
+  assert.ok(events.some(e => e.event === 'http.validation_failed'));
+  assert.equal((await post('/tsp/get', { sessionId: record.sessionId, turn: 2 })).status, 404);
+  assert.ok(events.some(e => e.event === 'http.error' && e.fields?.status === 404));
+  const logs = JSON.stringify(events);
+  assert.ok(!logs.includes(key));
+  assert.ok(!logs.includes(summary));
 });

@@ -1,38 +1,78 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { zValidator } from '@hono/zod-validator';
 import { FileError } from './filesystem/types.ts';
+import { debug } from './debug.ts';
+import type { DebugLog } from './debug.ts';
 import type { TspService } from './tsp/service.ts';
 import { recordSchema, getSchema } from './tsp/protocol.ts';
 
-export function createApp(tsp: TspService, token: string) {
+export function createApp(tsp: TspService, token: string, log: DebugLog = debug) {
   if (token.length < 32) throw new Error('Invalid API key.');
-  const app = new Hono();
+  const app = new Hono<{ Variables: { requestId: string } }>();
+  const trace = (requestId: string): DebugLog =>
+    (event, fields) => log(event, { ...fields, requestId });
+  // Before authentication so rejected requests are visible too.
+  app.use('*', async (c, next) => {
+    const requestId = randomUUID();
+    c.set('requestId', requestId);
+    c.header('X-Request-Id', requestId);
+    const started = performance.now();
+    const path = ['/health', '/tsp/write', '/tsp/get'].includes(c.req.path) ? c.req.path : '<unmatched>';
+    const fields = { requestId, method: c.req.method, path };
+    log('http.request', fields);
+    try {
+      await next();
+    } finally {
+      log('http.response', { ...fields, status: c.res.status, durationMs: Math.round(performance.now() - started) });
+    }
+  });
   app.use('*', bearerAuth({ token }));
   app.use('*', bodyLimit({ maxSize: 2 * 1024 * 1024, onError: c => c.json({ error: 'Request exceeds 2 MiB.' }, 413) }));
   app.onError((error, c) => {
-    if (error instanceof FileError) return c.json({ error: error.message }, error.status);
-    if (error instanceof HTTPException) return c.json({ error: 'Request rejected.' }, error.status);
+    const report = (status: number, reason: string) => {
+      trace(c.get('requestId'))('http.error', { status, reason });
+    };
+    if (error instanceof FileError) {
+      report(error.status, error.message);
+      return c.json({ error: error.message }, error.status);
+    }
+    if (error instanceof HTTPException) {
+      report(error.status, error.status === 401 ? 'Authentication rejected.' : 'Request rejected.');
+      return c.json({ error: 'Request rejected.' }, error.status);
+    }
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return c.json({ error: 'Path does not exist.' }, 404);
-    if (code === 'EACCES' || code === 'EPERM') return c.json({ error: 'Filesystem access denied.' }, 403);
+    if (code === 'ENOENT') {
+      report(404, code);
+      return c.json({ error: 'Path does not exist.' }, 404);
+    }
+    if (code === 'EACCES' || code === 'EPERM') {
+      report(403, code);
+      return c.json({ error: 'Filesystem access denied.' }, 403);
+    }
     if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'EBUSY') {
+      report(409, code);
       return c.json({ error: 'Filesystem conflict.' }, 409);
     }
-    // Never return absolute paths, credentials, or raw filesystem exception messages.
-    console.error('Amadeus Memory request failed:', typeof code === 'string' ? code : 'unexpected error');
+    // Do not log raw exceptions, request content, headers or URLs.
+    report(500, typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,31}$/.test(code) ? code : 'Unexpected service error.');
     return c.json({ error: 'Service operation failed.' }, 500);
   });
 
   app.get('/health', c => c.json({ ok: true }));
-  app.post('/tsp/write', zValidator('json', recordSchema), async c => {
-    await tsp.write(c.req.valid('json'));
+  app.post('/tsp/write', zValidator('json', recordSchema, (result, c) => {
+    if (!result.success) trace(c.get('requestId'))('http.validation_failed', { status: 400 });
+  }), async c => {
+    await tsp.write(c.req.valid('json'), trace(c.get('requestId')));
     return c.json({ ok: true });
   });
-  app.post('/tsp/get', zValidator('json', getSchema), async c => {
-    return c.json(await tsp.get(c.req.valid('json')));
+  app.post('/tsp/get', zValidator('json', getSchema, (result, c) => {
+    if (!result.success) trace(c.get('requestId'))('http.validation_failed', { status: 400 });
+  }), async c => {
+    return c.json(await tsp.get(c.req.valid('json'), trace(c.get('requestId'))));
   });
   return app;
 }

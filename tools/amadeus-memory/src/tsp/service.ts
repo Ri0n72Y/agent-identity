@@ -1,3 +1,5 @@
+import { debug } from '../debug.ts';
+import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
 import { getSchema, recordSchema } from './protocol.ts';
@@ -12,8 +14,8 @@ export type TspPage = {
 };
 
 export interface TspService {
-  write(record: TurnSummaryRecord): Promise<void>;
-  get(query: GetTsp): Promise<TspPage>;
+  write(record: TurnSummaryRecord, log?: DebugLog): Promise<void>;
+  get(query: GetTsp, log?: DebugLog): Promise<TspPage>;
 }
 
 function sessionDirectory(sessionId: string): string {
@@ -35,44 +37,58 @@ function parseInput<T>(result: { success: true; data: T } | { success: false }):
 }
 
 export function createTspService(fs: FileSystemService): TspService {
-  async function read(sessionId: string, turn: number): Promise<TurnSummaryRecord> {
-    const text = await fs.read(recordPath(sessionId, turn));
+  async function read(sessionId: string, turn: number, log: DebugLog): Promise<TurnSummaryRecord> {
+    const path = recordPath(sessionId, turn);
+    log('tsp.read.begin', { path });
+    const text = await fs.read(path);
     let value: unknown;
     try {
       value = JSON.parse(text);
     } catch {
+      log('tsp.read.invalid', { path, reason: 'Invalid persisted JSON.' });
       throw new Error('Invalid persisted TSP JSON.');
     }
     const result = recordSchema.safeParse(value);
     if (!result.success || result.data.sessionId !== sessionId || result.data.turn !== turn) {
+      log('tsp.read.invalid', { path, reason: 'Persisted identity or schema mismatch.' });
       throw new Error('Persisted TSP identity or schema mismatch.');
     }
+    log('tsp.read.complete', { path, bytes: Buffer.byteLength(text, 'utf8') });
     return result.data;
   }
 
   return {
-    async write(input) {
+    async write(input, log = debug) {
       const record = parseInput(recordSchema.safeParse(input));
       const text = JSON.stringify(record, null, 2) + '\n';
-      if (Buffer.byteLength(text, 'utf8') > MAX_RECORD_BYTES) {
+      const bytes = Buffer.byteLength(text, 'utf8');
+      if (bytes > MAX_RECORD_BYTES) {
         throw new FileError(413, 'TSP record exceeds 1 MiB.');
       }
+      const path = recordPath(record.sessionId, record.turn);
+      log('tsp.write.begin', { path, bytes });
       await fs.mkdir(sessionDirectory(record.sessionId));
       // Re-summarizing replaces only this turn, as in the DSH store.
-      await fs.write(recordPath(record.sessionId, record.turn), text);
+      await fs.write(path, text);
+      log('tsp.write.complete', { path, bytes });
     },
 
-    async get(input) {
+    async get(input, log = debug) {
       const query = parseInput(getSchema.safeParse(input));
       if ('turn' in query) {
-        return { records: [await read(query.sessionId, query.turn)], nextBeforeTurn: null };
+        return { records: [await read(query.sessionId, query.turn, log)], nextBeforeTurn: null };
       }
 
+      const path = sessionDirectory(query.sessionId);
+      log('tsp.list.begin', { path, beforeTurn: query.beforeTurn, limit: query.limit ?? 10 });
       let listing: Awaited<ReturnType<FileSystemService['list']>>;
       try {
-        listing = await fs.list(sessionDirectory(query.sessionId));
+        listing = await fs.list(path);
       } catch (error) {
-        if (missing(error)) return { records: [], nextBeforeTurn: null };
+        if (missing(error)) {
+          log('tsp.list.complete', { path, records: 0, missing: true, nextBeforeTurn: null });
+          return { records: [], nextBeforeTurn: null };
+        }
         throw error;
       }
       // The underlying bounded listing is not guaranteed to be ordered.
@@ -86,15 +102,17 @@ export function createTspService(fs: FileSystemService): TspService {
       const records: TurnSummaryRecord[] = [];
       let bytes = 0;
       for (const turn of turns.slice(0, query.limit ?? 10)) {
-        const record = await read(query.sessionId, turn);
+        const record = await read(query.sessionId, turn, log);
         const size = Buffer.byteLength(JSON.stringify(record), 'utf8');
         if (records.length && bytes + size > MAX_PAGE_BYTES) break;
         records.push(record);
         bytes += size;
       }
+      const nextBeforeTurn = records.length < turns.length ? records.at(-1)!.turn : null;
+      log('tsp.list.complete', { path, records: records.length, bytes, nextBeforeTurn });
       return {
         // Present oldest-to-newest for context recovery.
-        nextBeforeTurn: records.length < turns.length ? records.at(-1)!.turn : null,
+        nextBeforeTurn,
         records: records.reverse(),
       };
     },

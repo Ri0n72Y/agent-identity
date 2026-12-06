@@ -16,14 +16,14 @@ Expose domain-level TSP and memory operations, not physical file paths, to Agent
 
 ## Architecture and data
 
-- `start.ts` composes configuration, `createFileSystem(root)` and `createApp(fs, token)`. Hono handlers depend on `FileSystemService`, not on a particular filesystem implementation. Use an interface and factory; do not add a DI container or unused storage backends.
-- Keep HTTP transport and authentication separate from file operations. Keep path validation in the filesystem boundary, not solely in HTTP handlers. The service must enforce its own access policy.
+- `start.ts` composes configuration, `createFileSystem(root)`, `createTspService(fs)` and `createApp(tsp, token)`. Hono handlers depend on TspService; its persistence depends on FileSystemService, not on a particular filesystem implementation. Use an interface and factory; do not add a DI container or unused storage backends.
+- Sites is a forwarding adapter only; local service owns memory data and queries. Preserve/export any legacy Site notes before retiring the tools. Keep HTTP transport and authentication separate from file operations. Keep path validation in the filesystem boundary, not solely in HTTP handlers. The service must enforce its own access policy.
 - Configuration and workspace paths must remain independent of the shell working directory. Default to the project-local `dist/probe` and `dist/runtime/connector.env`; allow the storage root to be configured through `FS_ROOT`. Keep credentials and runtime data out of Git and outside the exposed workspace.
 - Maintain a small, explicit HTTP API. When changing its contract, update the README, Sites adapter instructions and relevant acceptance checks together. Do not expose arbitrary command execution, URL forwarding or unrestricted host paths.
 
 ## Safety
 
-- Preserve loopback binding and bearer authentication; Cloudflare Access is an optional additional remote security layer. Reject unauthorized requests before performing file operations. Never disclose secrets or raw exceptions containing credentials.
+- Preserve loopback binding and bearer authentication; Cloudflare Access is an optional additional remote security layer. Reject unauthorized requests before performing file operations. Never disclose secrets or raw exceptions containing credentials. Emit local debug-level JSON diagnostics for startup, HTTP lifecycle, TSP persistence and safe failures; use request IDs for correlation, not raw headers, bodies, summaries or query strings. Logs containing paths are private.
 - Keep all operations within the designated workspace. Preserve traversal, reserved-name, link, special-file and size checks, including Windows-specific cases. Do not treat lexical path checks as a security boundary.
 - Preserve data integrity: serialize in-process mutations, use same-directory replacement where appropriate, and do not automatically retry uncertain writes. Native FS guards are not a race-free sandbox; use a dedicated owner-controlled test directory until the production isolation boundary is established.
 

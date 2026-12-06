@@ -49,6 +49,12 @@ pnpm run check
 
 The check uses Axios against the running HTTP server and verifies the actual files on disk. It leaves a unique test directory. Tests use real temporary files and Hono requests; no filesystem mocks. Do not proceed to Cloudflare until typecheck, tests and check pass.
 
+## Runtime debug logs
+
+Debug logging is always enabled and uses one JSON line per event on the local terminal (no dependency or additional config). Startup reports the configured workspace, host and port. Every HTTP request, including rejected/unknown requests, reports a server-generated request ID, method, known route (or <unmatched>), final status and elapsed milliseconds. TSP storage operations report relative record/directory paths, sizes, counts and completion only after the corresponding filesystem operations succeed. The same request ID correlates HTTP and TSP events; responses expose X-Request-Id. Validation and filesystem failures have safe diagnostic events. Neither authorization headers, query strings, summary contents nor raw exceptions are logged. The relative paths contain hex-encoded session identifiers (reversible); treat logs as private. No file log rotation or additional persistence is introduced.
+
+Example events (abbreviated): service.listening → http.request → tsp.write.begin → tsp.write.complete → http.response. A successful Site tool reply is not acceptance evidence unless the local process reports the write and the expected JSON exists on disk. A stopped or unreachable origin must cause the Site operation to fail, not return a cached success.
+
 ## TSP API
 
 All endpoints require Authorization: Bearer LOCAL_API_KEY. JSON requests and responses.
@@ -86,7 +92,7 @@ Replace the origin with your actual hostname. The check verifies bearer authenti
 
 ## Sites
 
-Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Register write_tsp and get_tsp, not generic file tools. After the local checks pass and the MCP update is published, verify actual JSON persistence and retrieval in ordinary Chat. Other memory tools are deferred.
+Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Sites is strictly a forwarding adapter, not a memory store. Register write_tsp and get_tsp, not generic file tools. Export/preserve the existing Site probe note before retiring read_note/write_note; do not delete or silently migrate that experiment. After the local checks pass and the MCP update is published, verify correlated local debug events, actual JSON persistence, restart retrieval and failure while the origin is stopped in ordinary Chat. Other memory tools are deferred.
 
 ## Safety boundaries
 
