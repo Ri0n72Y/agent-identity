@@ -40,7 +40,8 @@ await call('/short-memory/set',initial,409);
 await call('/short-memory/set',{...initial,revision:1,throughTurnId:a},409);
 await call('/short-memory/set',{...initial,revision:1,entries:[{type:'task',id:'00000000-0000-4000-8000-000000000001'}]},422);
 // A metadata-only correction is live and does not invalidate a semantic summary.
-await call('/tsp/write',{...first,turn:2,summary:'SECOND RAW',project:'Test B'});
+await call('/tsp/write',{...first,turn:2,summary:'SECOND RAW',project:'Test B',timestamp:'2026-12-07T10:00:00Z'});
+assert.match((await call('/short-memory/get',{view:'time'})).document,/2026-12-07T10:00:00\.000Z/);
 assert.deepEqual((await call('/short-memory/get',{view:'index'})).needsRefreshTaskIds,[]);
 // A factual correction preserves the Turn ID but makes dependent summaries discoverable.
 assert.equal((await call('/tsp/write',{...first,turn:2,summary:'SECOND REVISED',project:'Test B'})).turnId,b);

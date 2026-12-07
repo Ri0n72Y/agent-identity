@@ -1,6 +1,6 @@
 # SurrealDB deployment transition (draft)
 
-The default runtime now targets SurrealDB rather than JSON storage. [Short Memory rolling reference index and private panel](SHORT-MEMORY.md) describe the current nine-tool contract and management interface. See [DEPLOYMENT.md](DEPLOYMENT.md) for the new startup, import, backup and acceptance procedure. The material below describes the previous filesystem implementation and remains as historical protocol/migration reference; old filesystem startup and direct JSON read commands do not apply to the new runtime.
+The default runtime now targets SurrealDB rather than JSON storage. [Short Memory rolling reference index and private panel](SHORT-MEMORY.md) describe the current nine-tool contract and management interface, including single-Agent maintenance ownership and dependent Task review markers after source corrections. See [DEPLOYMENT.md](DEPLOYMENT.md) for the new startup, import, backup and acceptance procedure. The material below describes the previous filesystem implementation and remains as historical protocol/migration reference; old filesystem startup and direct JSON read commands do not apply to the new runtime.
 
 # Amadeus Memory
 
