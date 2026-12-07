@@ -9,10 +9,12 @@ import { draftStorage } from './draft-storage.ts';
 
 export const taskProjections = {
   recent: {},
+  refs: { includeTSP: false },
   history: { fields: ['summarized','new'], includeTSP: true },
   audit: { includeTSP: true },
 } satisfies Record<string, Omit<GetTaskSummary,'taskId'>>;
 export type TaskMode = keyof typeof taskProjections;
+export const isTaskEditMode = (mode:TaskMode) => mode==='recent' || mode==='refs';
 type TaskFields = Omit<TaskRead,'newRecords'|'summarizedRecords'>;
 export type TspDraft = { summary: string; needsRead: boolean };
 export type TaskDraft = TspDraft & { covered: string[] };
@@ -56,6 +58,7 @@ export function activeTurnId(state: Pick<MemoryState,'detail'|'sourceId'>) {
 
 /** @summary Derive the API-shaped view from one normalized set of source records. */
 export function taskView(task: TaskFields, turns: Record<string,StoredTurn>, mode: TaskMode): TaskRead {
+  if(mode==='refs') return task;
   const records = (ids: string[] | undefined) => (ids ?? []).flatMap(id => turns[id] ? [turns[id]] : []);
   return {...task,
     ...(task.new !== undefined ? {newRecords:records(task.new)} : {}),
@@ -120,7 +123,7 @@ export const useMemoryStore = create<MemoryState>()(
     },
     changeMode(mode) {
       const s=get();
-      if(s.pending || s.detail?.type!=='task' || s.taskDrafts[s.detail.id] || (s.sourceId && s.tspDrafts[s.sourceId]) || s.mode===mode) return;
+      if(s.pending || s.detail?.type!=='task' || (s.taskDrafts[s.detail.id] && !isTaskEditMode(mode)) || (s.sourceId && s.tspDrafts[s.sourceId]) || s.mode===mode) return;
       set(d => { d.mode=mode; d.task=null; d.turns={}; d.sourceId=null; d.sourceError=''; });
       void get().readDetail();
     },
@@ -151,7 +154,7 @@ export const useMemoryStore = create<MemoryState>()(
     },
     editTask() {
       const s=get(),task=s.task;
-      if(s.pending || s.mode!=='recent' || !task || task.summary===undefined || !task.summarized || !task.new) return;
+      if(s.pending || !isTaskEditMode(s.mode) || !task || task.summary===undefined || !task.summarized || !task.new) return;
       set(d => { d.taskDrafts[task.taskId] ??= {summary:task.summary ?? '',covered:[],needsRead:false}; d.taskError=''; });
     },
     setTaskSummary(summary) {
@@ -162,6 +165,7 @@ export const useMemoryStore = create<MemoryState>()(
     toggleCoverage(id,checked) {
       const s=get(),task=s.task;
       if(s.pending || !task?.new?.includes(id) || !s.taskDrafts[task.taskId] || s.taskDrafts[task.taskId].needsRead) return;
+      if(checked && !s.turns[id] && !s.taskDrafts[task.taskId].covered.includes(id)) return;
       set(d => {
         const covered=d.taskDrafts[task.taskId].covered;
         if(checked && !covered.includes(id)) covered.push(id);

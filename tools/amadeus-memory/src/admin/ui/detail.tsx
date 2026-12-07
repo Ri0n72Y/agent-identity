@@ -4,11 +4,11 @@ import type { TaskRead } from '../../task-summary/protocol.ts';
 import type { StoredTurn } from '../../tsp/protocol.ts';
 import { Alert, Badge, Button, Checkbox, Dialog, Field, FieldGroup, FieldLabel, FieldLegend, FieldSet, Select, Separator, Skeleton, Textarea } from './components.tsx';
 import { TurnCard, turnOrigin } from './records.tsx';
-import { useMemoryStore, taskView, activeTurnId } from './store.ts';
+import { useMemoryStore, taskView, activeTurnId, isTaskEditMode } from './store.ts';
 import type { TaskMode, TaskDraft, TspDraft } from './store.ts';
 import { useDraftStorageFailed } from './draft-storage.ts';
 
-const modeLabels: Record<TaskMode,string> = { recent:'摘要与新增经历', history:'完整劳动记录', audit:'摘要与全部来源（审计）' };
+const modeLabels: Record<TaskMode,string> = { recent:'摘要与新增经历', refs:'摘要与来源引用（按需读取）', history:'完整劳动记录', audit:'摘要与全部来源（审计）' };
 
 function CopyJson({value}:{value:unknown}) {
   const [message,setMessage]=useState('复制 JSON');
@@ -79,20 +79,24 @@ export function TaskDialog() {
   const draft=s.taskDrafts[id];
   const sourceDraft=s.sourceId ? s.tspDrafts[s.sourceId] : undefined;
   const task=s.task ? taskView(s.task,s.turns,s.mode) : null;
-  const canEdit=s.mode==='recent' && task?.summary!==undefined && task.summarized!==undefined && task.new!==undefined;
+  const canEdit=isTaskEditMode(s.mode) && task?.summary!==undefined && task.summarized!==undefined && task.new!==undefined;
   return <Dialog title="Task" className="task-dialog" busy={s.pending} onClose={s.closeDetail}>
     <DraftStorageNotice />
     <p className="record-id">{id}</p>
     <div className="stack">
       <Field className="short-filter"><FieldLabel htmlFor="task-mode">读取范围</FieldLabel>
-        <Select id="task-mode" value={s.mode} disabled={s.pending || !!draft || !!sourceDraft} onChange={e=>s.changeMode(e.target.value as TaskMode)}>
-          {(Object.keys(modeLabels) as TaskMode[]).map(m=><option key={m} value={m}>{modeLabels[m]}</option>)}
+        <Select id="task-mode" value={s.mode} disabled={s.pending || !!sourceDraft} onChange={e=>s.changeMode(e.target.value as TaskMode)}>
+          {(Object.keys(modeLabels) as TaskMode[]).map(m=><option key={m} value={m} disabled={!!draft && !isTaskEditMode(m)}>{modeLabels[m]}</option>)}
         </Select></Field>
-      {s.readError ? <><Alert>{s.readError}</Alert><Button disabled={s.pending} onClick={()=>void s.readDetail()}>重新读取</Button></> :
+      {s.readError ? <><Alert>{s.readError}</Alert><div className="actions">
+        <Button disabled={s.pending} onClick={()=>void s.readDetail()}>重新读取</Button>
+        {s.mode!=='refs' && <Button variant="outline" disabled={s.pending} onClick={()=>s.changeMode('refs')}>仅加载摘要与引用</Button>}
+      </div></> :
         !task ? <Skeleton /> : <>
-          <TaskContentView task={task} sourceId={s.sourceId} locked={s.pending || !!sourceDraft} onSelect={s.selectSource}
+          {s.mode==='refs' && <p className="muted">仅加载摘要和完整引用列表，点击单条 TSP 读取正文；未读取的新增经历不会自动计入摘要覆盖。</p>}
+          <TaskContentView task={task} turns={s.turns} sourceId={s.sourceId} locked={s.pending || !!sourceDraft} onSelect={s.selectSource}
             sourcePanel={s.sourceId ? <TspPanel key={s.sourceId} /> : null} />
-          {canEdit && (draft ? <TaskEditorView draft={draft} records={task.newRecords ?? []}
+          {canEdit && (draft ? <TaskEditorView draft={draft} sources={(task.new ?? []).map(id=>({id,summary:s.turns[id]?.summary}))}
             pending={s.pending} sourceLocked={!!sourceDraft} error={s.taskError}
             onSummary={s.setTaskSummary} onToggle={s.toggleCoverage} onCancel={s.cancelTask}
             onSave={e=>{e.preventDefault();void s.saveTask();}} onRead={()=>void s.readDetail()} /> :
@@ -105,17 +109,16 @@ export function TaskDialog() {
 }
 
 /** @summary Present the Task projection and one inline source panel. */
-function TaskContentView({task,sourceId,locked,onSelect,sourcePanel}:{task:TaskRead;sourceId:string|null;locked:boolean;onSelect:(id:string)=>void;sourcePanel:ReactNode}) {
+function TaskContentView({task,turns,sourceId,locked,onSelect,sourcePanel}:{task:TaskRead;turns:Record<string,StoredTurn>;sourceId:string|null;locked:boolean;onSelect:(id:string)=>void;sourcePanel:ReactNode}) {
   return <>
     {task.summary!==undefined && <section className="stack"><h3>Summary</h3><pre>{task.summary ?? '尚未生成摘要'}</pre></section>}
     {(['summarized','new'] as const).map(field=>{
       const ids=task[field];
       if(!ids) return null;
-      const records=task[field==='new'?'newRecords':'summarizedRecords'];
       return <section className="stack" key={field}>
         <h3>{field==='new'?'待摘要 TSP':'已摘要 TSP'} <Badge>{ids.length}</Badge></h3>
         {ids.map(id=>{
-          const record=records?.find(record=>record.turnId===id);
+          const record=turns[id];
           return <div className="source-row" key={id}>
             {record && <TurnCard record={record} preview={false} />}
             <Button variant="outline" size="sm" disabled={locked} aria-expanded={sourceId===id} onClick={()=>onSelect(id)}>{sourceId===id?'收起':'查看 / 编辑'} · {id}</Button>
@@ -128,21 +131,21 @@ function TaskContentView({task,sourceId,locked,onSelect,sourcePanel}:{task:TaskR
 }
 
 type TaskEditorViewProps = {
-  draft:TaskDraft; records:StoredTurn[]; pending:boolean; sourceLocked:boolean; error:string;
+  draft:TaskDraft; sources:{id:string;summary?:string}[]; pending:boolean; sourceLocked:boolean; error:string;
   onSummary:(value:string)=>void; onToggle:(id:string,checked:boolean)=>void;
   onSave:(event:FormEvent)=>void; onCancel:()=>void; onRead:()=>void;
 };
 /** @summary Render the Task draft, coverage and explicit save/recovery controls. */
-function TaskEditorView({draft,records,pending,sourceLocked,error,onSummary,onToggle,onSave,onCancel,onRead}:TaskEditorViewProps) {
+function TaskEditorView({draft,sources,pending,sourceLocked,error,onSummary,onToggle,onSave,onCancel,onRead}:TaskEditorViewProps) {
   return <><Separator /><form onSubmit={onSave} className="stack">
     <FieldGroup>
       <Field><FieldLabel htmlFor="task-summary">更新 Summary</FieldLabel>
         <Textarea id="task-summary" rows={7} value={draft.summary} disabled={pending || draft.needsRead} onChange={e=>onSummary(e.target.value)} /></Field>
-      {records.length>0 && <FieldSet disabled={pending || draft.needsRead}><FieldLegend>本次摘要覆盖的新增经历</FieldLegend>
-        <p className="muted">未选中的经历仍保留在 new。</p>
-        <FieldGroup>{records.map(record=><Field key={record.turnId} className="checkbox-field">
-          <Checkbox id={'cover-'+record.turnId} checked={draft.covered.includes(record.turnId)} onChange={e=>onToggle(record.turnId,e.target.checked)} />
-          <FieldLabel htmlFor={'cover-'+record.turnId} className="summary">{record.summary}</FieldLabel>
+      {sources.length>0 && <FieldSet disabled={pending || draft.needsRead}><FieldLegend>本次摘要覆盖的新增经历</FieldLegend>
+        <p className="muted">未选中的经历仍保留在 new。未读取正文的经历需先在来源列表中打开；已选中的草稿引用可取消选择。</p>
+        <FieldGroup>{sources.map(source=><Field key={source.id} className="checkbox-field">
+          <Checkbox id={'cover-'+source.id} checked={draft.covered.includes(source.id)} disabled={source.summary===undefined && !draft.covered.includes(source.id)} onChange={e=>onToggle(source.id,e.target.checked)} />
+          <FieldLabel htmlFor={'cover-'+source.id} className="summary">{source.summary ?? 'TSP '+source.id+'（正文未加载）'}</FieldLabel>
         </Field>)}</FieldGroup>
       </FieldSet>}
     </FieldGroup>
