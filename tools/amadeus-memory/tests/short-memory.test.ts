@@ -37,15 +37,15 @@ test('Overlapping task summaries stay independently visible; event time is not d
   assert.doesNotMatch(output,/RAW C/);
 });
 
-test('Short Memory displays Task summary and new references without expanding Task TSP text', () => {
+test('Short Memory displays Task summary and pending indicator without exposing Task TSP IDs or text', () => {
   const id = task.ref.id;
   const pending = taskEntry({ taskId: id, summary: null, summarized: [], new: [b.turnId] }, [b]);
   const first = renderShortMemory([pending, raw(b, 'RAW DUPLICATE')], 'time');
-  assert.match(first, /New experiences \(1 unsummarized TSP\): 8388608/);
-  assert.doesNotMatch(first, /RAW DUPLICATE/);
+  assert.match(first, /New experiences \(1 unsummarized TSP\)/);
+  assert.doesNotMatch(first, /RAW DUPLICATE|8388608/);
   const partial = taskEntry({ taskId: id, summary: 'FIRST RESULT', summarized: [a.turnId], new: [b.turnId] }, [a,b]);
   const second = renderShortMemory([partial, raw(a,'RAW A'),raw(b,'RAW DUPLICATE')], 'project');
   assert.match(second, /FIRST RESULT/);
-  assert.match(second, /New experiences \(1 unsummarized TSP\): 8388608/);
-  assert.doesNotMatch(second, /RAW A|RAW DUPLICATE/);
+  assert.match(second, /New experiences \(1 unsummarized TSP\)/);
+  assert.doesNotMatch(second, /RAW A|RAW DUPLICATE|4194304|8388608/);
 });

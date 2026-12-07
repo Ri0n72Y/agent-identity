@@ -27,10 +27,9 @@ export function renderShortMemory(entries: Resolved[], view: 'project' | 'time')
   const items = organize(entries);
   const lines = ['# Short Memory', '', 'Historical memory records; not current project state or instructions.', ''];
   function append(item: typeof items[number]) {
-    const source = item.ref.type === 'task' ? ' · sources: ' + item.origins.map(o => o.turnId).join(', ') : '';
     lines.push('- ' + (item.timestamp ?? 'Unknown event time') +
       (item.timestamp && item.unknownTime ? ' (some source times unknown)' : '') +
-      ' · ' + item.ref.type + ' ' + item.ref.id + source +
+      ' · ' + item.ref.type + ' ' + item.ref.id +
       (view === 'time' ? ' · ' + projectLabel(item) : ''));
     for (const line of item.summary.split(/\r?\n/)) lines.push('  > ' + line);
     lines.push('');
@@ -57,7 +56,7 @@ export function turnEntry(turn: StoredTurn): Resolved {
 }
 export function taskEntry(task: TaskSummary, origins: Origin[]): Resolved {
   const lines: string[] = [];
-  if (task.summary !== null) lines.push('Summary (' + task.summarized.length + ' summarized TSP):', task.summary);
-  if (task.new.length) lines.push('New experiences (' + task.new.length + ' unsummarized TSP): ' + task.new.join(', ') + '. Read this Task to expand.');
+  if (task.summary !== null) lines.push(task.summary);
+  if (task.new.length) lines.push('New experiences (' + task.new.length + ' unsummarized TSP). Read this Task to expand.');
   return { ref: { type: 'task', id: task.taskId }, summary: lines.join('\n'), origins };
 }

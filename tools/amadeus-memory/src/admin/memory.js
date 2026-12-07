@@ -80,7 +80,8 @@
           else result[field].forEach(turnId => body.append(btn(turnId,()=>showDetail('tsp',turnId),'ref')));
         }
         if ('summary' in result && 'summarized' in result && 'new' in result && result.newRecords) {
-          body.append(btn('手动整理 Summary',()=>{
+          const edit = btn('手动整理 Summary',()=>{
+            edit.disabled=true;
             const editor = el('div',undefined,'task-editor'), input = el('textarea');
             input.value = result.summary??''; input.rows=7;
             const selected = [];
@@ -97,13 +98,17 @@
               const summarized=[...result.summarized,...covered], pending=result.new.filter(id=>!covered.includes(id));
               if (!summary || !summarized.length) { message.textContent='请输入摘要并选择实际覆盖的经历。'; return; }
               save.disabled=true;
+              cancel.disabled=true;
+              actions.querySelectorAll('button').forEach(button=>button.disabled=true);
               try {
                 await call('task/set',{taskId:id,summary,summarized,new:pending});
                 if(current()) { detail.close(); load(); }
               } catch(e) { if(current()) { message.textContent='保存未确认：'+e.message+'。请重新读取 Task 后再决定是否重试。'; } }
             });
-            editor.append(save,btn('取消',()=>editor.remove()),message);body.append(editor);
-          }));
+            const cancel=btn('取消',()=>{editor.remove();edit.disabled=false;});
+            editor.append(save,cancel,message);body.append(editor);
+          });
+          body.append(edit);
         }
       }
       body.append(btn('复制 JSON',async e=>{
