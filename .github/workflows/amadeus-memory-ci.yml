@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
-      - run: npm install --global pnpm@12.27.0
+      - run: npm install --global 'pnpm@>=12'
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build:admin

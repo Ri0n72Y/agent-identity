@@ -1,6 +1,6 @@
 FROM node:26-bookworm-slim AS build
 WORKDIR /app
-RUN npm install --global pnpm@12.27.0
+RUN npm install --global "pnpm@>=12"
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY src ./src
@@ -9,7 +9,7 @@ RUN pnpm build:admin
 
 FROM node:26-bookworm-slim
 WORKDIR /app
-RUN npm install --global pnpm@12.27.0
+RUN npm install --global "pnpm@>=12"
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 COPY src ./src

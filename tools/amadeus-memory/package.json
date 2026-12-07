@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=26"
+    "node": ">=26",
+    "pnpm": ">=12"
   },
   "scripts": {
     "init": "node src/init.ts",
@@ -37,6 +38,5 @@
     "react-router": "7.18.7",
     "typescript": "^5.9.3",
     "zustand": "5.0.12"
-  },
-  "packageManager": "pnpm@12.27.0"
+  }
 }
