@@ -11,7 +11,7 @@ The production entry point now uses SurrealDB 4.0.2 / SurrealKV. This is a singl
 ```sh
 docker compose config --quiet
 docker compose build
-docker compose up -d surreal
+docker compose up -d --wait surreal
 docker compose ps
 ```
 
@@ -28,7 +28,7 @@ docker compose logs --tail=50 memory
 docker compose exec memory node src/check.ts
 ```
 
-On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance script writes disposable check records and validates the API, not the old JSON paths.
+On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance script writes disposable check records and validates the API, not the old JSON paths. Existing pnpm test cases exercise the legacy filesystem service; a green result does not certify SurrealDB. Run pnpm typecheck on the source and the real acceptance script inside the built container. Use a private test instance before production import. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
 
 ## Acceptance and operation
 

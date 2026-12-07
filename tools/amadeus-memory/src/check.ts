@@ -54,6 +54,7 @@ async function check(remote?: string) {
   assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revisedStored, nextStored], nextBeforeTurn: null });
   assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [nextStored], nextBeforeTurn: 10 });
   assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
+  assert.equal((await client.post('/tsp/write', { ...record, source: 'conflicting-source' })).status, 409);
   assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
   const filtered = await call('/tsp/get', { project: sessionId, source: 'acceptance', from: metadata.timestamp, limit: 1 });
   assert.deepEqual(filtered, { records: [nextStored], nextBeforeTurn: null, nextBeforeTurnId: nextStored.turnId });
@@ -70,8 +71,13 @@ async function check(remote?: string) {
   const { taskId } = await call('/task-summary/set', input);
   const task = { ...input, taskId };
   assert.deepEqual(await call('/task-summary/get', { taskId }), task);
+  let missing = 4194304n;
+  while ((await client.post('/tsp/get', { turnId: missing.toString() })).status === 200) missing += 4194304n;
+  assert.equal((await client.post('/tsp/get', { turnId: missing.toString() })).status, 404);
+  assert.equal((await client.post('/task-summary/set', { summary: 'invalid source', sources: [missing.toString()] })).status, 422);
   const revisedTask = { ...task, summary: '我修订了任务摘要。' };
   assert.equal((await call('/task-summary/set', revisedTask)).taskId, taskId);
+  assert.deepEqual(await call('/task-summary/get', { taskId }), revisedTask);
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [revisedStored]);
   denied((await createClient(origin, cloudflare).post('/task-summary/get', { taskId })).status);
   console.log('PASS: Task Summary API round-trip and independent replacement: ' + taskId);
