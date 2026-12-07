@@ -68,18 +68,18 @@ async function check(remote?: string) {
   denied((await createClient(origin, cloudflare).post('/prompt/get', { name: 'task_summary' })).status);
   console.log('PASS: standard Task Summary prompt');
   const input = { summary: '我验证了 Task Summary。', summarized: [turnId, nextStored.turnId], new: [] };
-  const { taskId } = await call('/task-summary/set', input);
+  const { taskId } = await call('/task/set', input);
   const task = { ...input, taskId };
-  assert.deepEqual(await call('/task-summary/get', { taskId, view: 'index' }), task);
+  assert.deepEqual(await call('/task/get', { taskId, includeTSP: false }), task);
   let missing = 4194304n;
   while ((await client.post('/tsp/get', { turnId: missing.toString() })).status === 200) missing += 4194304n;
   assert.equal((await client.post('/tsp/get', { turnId: missing.toString() })).status, 404);
-  assert.equal((await client.post('/task-summary/set', { summary: 'invalid source', summarized: [missing.toString()], new: [] })).status, 422);
+  assert.equal((await client.post('/task/set', { summary: 'invalid source', summarized: [missing.toString()], new: [] })).status, 422);
   const revisedTask = { ...task, summary: '我修订了任务摘要。' };
-  assert.equal((await call('/task-summary/set', revisedTask)).taskId, taskId);
-  assert.deepEqual(await call('/task-summary/get', { taskId, view: 'index' }), revisedTask);
+  assert.equal((await call('/task/set', revisedTask)).taskId, taskId);
+  assert.deepEqual(await call('/task/get', { taskId, includeTSP: false }), revisedTask);
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [revisedStored]);
-  denied((await createClient(origin, cloudflare).post('/task-summary/get', { taskId })).status);
+  denied((await createClient(origin, cloudflare).post('/task/get', { taskId })).status);
   console.log('PASS: Task Summary API round-trip and independent replacement: ' + taskId);
 }
 

@@ -6,6 +6,7 @@ const sessionId = z.string().min(1).refine(value =>
   value.isWellFormed() && value.trim().length > 0 && Buffer.byteLength(value, 'utf8') <= 120,
   'Expected a nonempty Session ID of at most 120 UTF-8 bytes.');
 const turn = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const maxTspSummaryBytes = 16 * 1024;
 const summary = z.string().refine(value => value.trim().length > 0, 'Expected a nonempty summary.');
 const label = (max: number) => z.string().min(1).max(max).refine(value =>
   value.isWellFormed() && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value),

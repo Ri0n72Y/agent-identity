@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { FileError } from '../filesystem/types.ts';
 import { debug } from '../debug.ts';
 import type { Database } from './surreal.ts';
-import { storedRecordSchema, recordSchema, getSchema } from '../tsp/protocol.ts';
+import { storedRecordSchema, recordSchema, getSchema, maxTspSummaryBytes } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import { nextTurnId } from '../tsp/identity.ts';
 import type { TspPage, TspService } from '../tsp/service.ts';
@@ -75,6 +75,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       const parsed = recordSchema.safeParse(input);
       if (!parsed.success) throw new FileError(400, 'Invalid TSP arguments.');
       const original = parsed.data;
+      if (Buffer.byteLength(original.summary, 'utf8') > maxTspSummaryBytes) throw new FileError(413, 'TSP summary exceeds 16 KiB; compress before writing.');
       return serialize(async () => {
         const previous = await bySession(original.sessionId, original.turn);
         if (previous?.source && original.source && previous.source !== original.source)
@@ -173,7 +174,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
             return turn;
           });
         }
-        log('task.read.complete', { taskId, fields: parsed.data.fields });
+        log('task.read.complete', { taskId, fields: parsed.data.fields.join(',') });
         return record;
       });
     },

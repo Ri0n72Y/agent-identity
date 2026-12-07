@@ -2,7 +2,7 @@ import { debug } from '../debug.ts';
 import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
-import { getSchema, migrationRecordSchema, recordSchema, storedRecordSchema, unknownMetadata } from './protocol.ts';
+import { getSchema, migrationRecordSchema, recordSchema, storedRecordSchema, unknownMetadata, maxTspSummaryBytes } from './protocol.ts';
 import type { GetTsp, StoredTurn, TurnMetadata, TurnSummaryRecord } from './protocol.ts';
 import { nextTurnId } from './identity.ts';
 
@@ -141,6 +141,7 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
   return {
     async write(input, log = debug) {
       const original = parseInput(recordSchema.safeParse(input));
+      if (Buffer.byteLength(original.summary, 'utf8') > maxTspSummaryBytes) throw new FileError(413, 'TSP summary exceeds 16 KiB; compress before writing.');
       // Serialize allocation and replacement together, not just the filesystem write.
       const result = pending.then(async () => {
         const path = recordPath(original.sessionId, original.turn);

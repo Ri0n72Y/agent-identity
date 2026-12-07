@@ -72,7 +72,7 @@ test('TSP preserves source fields, stable Turn IDs and paginated numeric order',
   assert.equal((await post('/tsp/write', { ...record, turn: 0 })).status, 400);
   assert.equal((await post('/tsp/write', { ...record, sessionId: '\ud800' })).status, 400);
   assert.equal((await post('/tsp/write', { ...record, sessionId: 'x'.repeat(121) })).status, 400);
-  assert.equal((await post('/tsp/write', { ...record, summary: '字'.repeat(400000) })).status, 413);
+  assert.equal((await post('/tsp/write', { ...record, summary: '字'.repeat(5500) })).status, 413);
   assert.equal((await post('/tsp/write', record, false)).status, 401);
   assert.equal((await post('/tsp/get', { sessionId, turn: 2 }, false)).status, 401);
   assert.equal((await post('/tsp/get', { sessionId, turn: 2, limit: 1 })).status, 400);
@@ -217,34 +217,34 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   const bId = (await call('/tsp/write', b)).turnId;
   const sources = [aId, bId];
   const input = { summary: 'I completed the task.', summarized: sources, new: [] };
-  const created = await call('/task-summary/set', input);
+  const created = await call('/task/set', input);
   assert.equal(created.ok, true);
   const taskId: string = created.taskId;
   assert.match(taskId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const task = { taskId, ...input };
   const path = join(root, 'task-summary', taskId + '.json');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
-  assert.deepEqual(await call('/task-summary/get', { taskId, view: 'index' }), task);
+  assert.deepEqual(await call('/task/get', { taskId, includeTSP: false }), task);
   // The pre-migration three-field JSON must retain its UUID, text and sources.
   await writeFile(path, JSON.stringify({ taskId, summary: input.summary, sources }));
   const reopened = await createFileSystem(root);
-  assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId, view: 'index' }), task);
+  assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId, includeTSP: false }), task);
 
   const revised = { ...task, summary: 'I revised the summary.' };
-  assert.equal((await call('/task-summary/set', revised)).taskId, taskId);
+  assert.equal((await call('/task/set', revised)).taskId, taskId);
   const missingId = (BigInt(bId) + (1n << 22n)).toString();
-  assert.equal((await post('/task-summary/set', { ...task, summarized: [missingId] })).status, 422);
-  assert.equal((await post('/task-summary/set', { ...task, summarized: [aId, aId] })).status, 400);
-  assert.equal((await post('/task-summary/set', { ...task, summarized: [] })).status, 400);
-  assert.equal((await post('/task-summary/set', { ...task, status: 'done' })).status, 400);
-  assert.equal((await post('/task-summary/set', task, false)).status, 401);
-  assert.equal((await post('/task-summary/get', { taskId }, false)).status, 401);
-  assert.equal((await post('/task-summary/get', { taskId: '00000000-0000-4000-8000-000000000001' })).status, 404);
+  assert.equal((await post('/task/set', { ...task, summarized: [missingId] })).status, 422);
+  assert.equal((await post('/task/set', { ...task, summarized: [aId, aId] })).status, 400);
+  assert.equal((await post('/task/set', { ...task, summarized: [] })).status, 400);
+  assert.equal((await post('/task/set', { ...task, status: 'done' })).status, 400);
+  assert.equal((await post('/task/set', task, false)).status, 401);
+  assert.equal((await post('/task/get', { taskId }, false)).status, 401);
+  assert.equal((await post('/task/get', { taskId: '00000000-0000-4000-8000-000000000001' })).status, 404);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
   assert.deepEqual((await call('/tsp/get', { turnId: aId })).records, [{ ...unknownMetadata, ...a, turnId: aId }]);
   assert.deepEqual((await call('/tsp/get', { turnId: bId })).records, [{ ...unknownMetadata, ...b, turnId: bId }]);
   await writeFile(path, JSON.stringify({ ...revised, taskId: '00000000-0000-4000-8000-000000000001' }));
-  assert.equal((await post('/task-summary/get', { taskId })).status, 500);
+  assert.equal((await post('/task/get', { taskId })).status, 500);
 });
 
 test('The standard Task Summary prompt is available only through its fixed authenticated name', async t => {
@@ -255,7 +255,7 @@ test('The standard Task Summary prompt is available only through its fixed authe
   assert.ok(result.prompt.trim());
   assert.equal((await post('/prompt/get', { name: '../dist/runtime/connector.env' })).status, 400);
   assert.equal((await post('/prompt/get', { name: 'task_summary' }, false)).status, 401);
-  assert.equal((await post('/task-summary/write', {})).status, 404);
+  assert.equal((await post('/task/write', {})).status, 404);
 });
 
 test('TSP metadata survives old writes and restart, supports filtered recovery, and never fabricates event time', async t => {
