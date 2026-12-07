@@ -38,7 +38,7 @@ export function createCatalog(db: Database) {
     if (q.from || q.to) conditions.push('timestamp != NULL AND timestamp != NONE');
     if (q.from) { conditions.push('timestamp >= $from'); vars.from = q.from; }
     if (q.to) { conditions.push('timestamp < $to'); vars.to = q.to; }
-    if (q.beforeTurnId) { conditions.push('orderKey < $before'); vars.before = orderKey(q.beforeTurnId); }
+    if (q.beforeTurnId) { conditions.push('orderKey < $cursorBefore'); vars.cursorBefore = orderKey(q.beforeTurnId); }
     const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' +
       (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY orderKey DESC LIMIT $count;', vars);
     const { records, more } = bounded(rows.map(decodeTurn), q.limit);
@@ -48,19 +48,32 @@ export function createCatalog(db: Database) {
     const parsed = listTasksSchema.safeParse(input);
     if (!parsed.success) throw new FileError(400, 'Invalid Task list arguments.');
     const q = parsed.data;
-    const rows = await db.rows('SELECT ' + taskFields + ' FROM task_summary' +
-      (q.afterTaskId ? ' WHERE taskId > $after' : '') + ' ORDER BY taskId ASC LIMIT $count;',
-      { ...(q.afterTaskId ? { after: q.afterTaskId } : {}), count: q.limit + 1 });
-    const { records, more } = bounded(rows.map(row => taskSummarySchema.parse(row)), q.limit);
+    const conditions: string[] = [];
+    if (q.afterTaskId) conditions.push('taskId > $cursorAfter');
+    if (q.needsRefreshOnly) conditions.push('(needsRefresh = true OR needsRefresh = NONE OR needsRefresh = NULL)');
+    const rows = await db.rows('SELECT ' + taskFields + ', needsRefresh FROM task_summary' +
+      (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY taskId ASC LIMIT $count;',
+      { ...(q.afterTaskId ? { cursorAfter: q.afterTaskId } : {}), count: q.limit + 1 });
+    const { records, more } = bounded(rows.map(row => {
+      const { needsRefresh, ...task } = row as TaskSummary & { needsRefresh?: unknown };
+      return { ...taskSummarySchema.parse(task), needsRefresh: needsRefresh !== false };
+    }), q.limit);
     return { records, nextAfterTaskId: more ? records.at(-1)!.taskId : null };
   }
+  async function tasksNeedingRefresh(refs: MemoryRef[]): Promise<string[]> {
+    const ids = refs.filter(r => r.type === 'task').map(r => r.id);
+    if (!ids.length) return [];
+    const rows = await db.rows('SELECT taskId, needsRefresh FROM task_summary WHERE taskId IN $ids;', { ids });
+    return rows.filter(row => (row as { needsRefresh?: unknown }).needsRefresh !== false)
+      .map(row => (row as { taskId: string }).taskId).sort();
+  }
   async function pending(after: string | null, limit: number) {
-    const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' + (after ? ' WHERE orderKey > $after' : '') +
-      ' ORDER BY orderKey ASC LIMIT $count;', { ...(after ? { after: orderKey(after) } : {}), count: limit + 1 });
+    const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' + (after ? ' WHERE orderKey > $cursorAfter' : '') +
+      ' ORDER BY orderKey ASC LIMIT $count;', { ...(after ? { cursorAfter: orderKey(after) } : {}), count: limit + 1 });
     const { records, more } = bounded(rows.map(decodeTurn), limit);
     return { records, more };
   }
-  async function resolve(refs: MemoryRef[]): Promise<Resolved[]> {
+  async function resolve(refs: MemoryRef[], refreshIds: string[] = []): Promise<Resolved[]> {
     const turns = new Map<string, StoredTurn>();
     const tasks = new Map<string, TaskSummary>();
     let bytes = 0;
@@ -96,9 +109,9 @@ export function createCatalog(db: Database) {
         const origin = origins.get(id);
         if (!origin) throw new FileError(422, 'Referenced Task source does not exist.');
         return origin;
-      }));
+      }), refreshIds.includes(task.taskId));
     });
   }
-  return { listTurns, listTasks, pending, resolve };
+  return { listTurns, listTasks, pending, resolve, tasksNeedingRefresh };
 }
 export type Catalog = ReturnType<typeof createCatalog>;

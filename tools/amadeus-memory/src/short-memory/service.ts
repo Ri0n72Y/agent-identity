@@ -21,11 +21,12 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
     return serialize(async () => {
       const index = await readIndex();
       const pending = await catalog.pending(index.throughTurnId, pendingLimit);
-      if (view === 'index') return { ...index, pending };
-      const document = renderShortMemory(await catalog.resolve(index.entries), view);
+      const needsRefreshTaskIds = await catalog.tasksNeedingRefresh(index.entries);
+      if (view === 'index') return { ...index, pending, needsRefreshTaskIds };
+      const document = renderShortMemory(await catalog.resolve(index.entries, needsRefreshTaskIds), view);
       if (Buffer.byteLength(document) > 4 * 1024 * 1024)
         throw new FileError(413, 'Short Memory document exceeds 4 MiB; read index view and reduce references.');
-      return { ...index, document, pending };
+      return { ...index, document, pending, needsRefreshTaskIds };
     });
   }
   async function set(input: ShortIndex) {

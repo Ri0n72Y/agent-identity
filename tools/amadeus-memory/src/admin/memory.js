@@ -41,7 +41,7 @@
   function taskCard(record) {
     const card = el('article', undefined, 'record'), head = el('div', undefined, 'record-head');
     head.append(el('span',record.taskId,'record-id'),btn('查看来源',()=>showDetail('task',record.taskId)));
-    card.append(head,el('div',record.sources.length+' 条来源 TSP','meta'),el('div',record.summary,'summary preview'));
+    card.append(head,el('div',record.sources.length+' 条来源 TSP'+(record.needsRefresh?' · 需要核对':'') ,'meta'),el('div',record.summary,'summary preview'));
     return card;
   }
   function section(title, subtitle) {
@@ -123,13 +123,17 @@
         nextCursor=data.nextAfterTaskId; report('本页 '+data.records.length+' 个任务 · UUID 顺序');
       } else {
         const data=await call('short/get',{view,pendingLimit:20});if(seq!==request)return;
-        report('Revision '+data.revision+' · '+data.entries.length+' 个引用');
+        report('Revision '+data.revision+' · '+data.entries.length+' 个引用 · '+data.needsRefreshTaskIds.length+' 个任务需要核对');
         section('当前索引','已处理至 '+(data.throughTurnId??'尚未整理'));
         if(data.document!==undefined) content.append(el('pre',data.document));
         else content.append(el('pre',JSON.stringify({revision:data.revision,throughTurnId:data.throughTurnId,entries:data.entries},null,2)));
         if(data.entries.length) {
           section('展开来源',data.entries.length+' 个引用');
           for(const ref of data.entries)content.append(btn(ref.type+' · '+ref.id,()=>showDetail(ref.type,ref.id),'ref'));
+        }
+        if(data.needsRefreshTaskIds.length) {
+          section('需要核对的任务','来源正文已修订或历史摘要未核对');
+          for(const id of data.needsRefreshTaskIds)content.append(btn(id,()=>showDetail('task',id),'ref'));
         }
         section('待整理经历',data.pending.more?'还有更多待整理记录':'当前批次');
         data.pending.records.forEach(r=>content.append(turnCard(r)));

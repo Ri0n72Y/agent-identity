@@ -14,7 +14,7 @@ async function call(path: string, args: object, status = 200) {
   return response.data;
 }
 const empty = await call('/short-memory/get', { view: 'index' });
-assert.deepEqual(empty, { revision: 0, throughTurnId: null, entries: [], pending: { records: [], more: false } },
+assert.deepEqual(empty, { revision: 0, throughTurnId: null, entries: [], pending: { records: [], more: false }, needsRefreshTaskIds: [] },
   'Refusing to change a nonempty database.');
 assert.deepEqual((await call('/task-summary/list', {})).records, []);
 assert.equal((await call('/prompt/get', { name: 'short_memory' })).name, 'short_memory');
@@ -39,8 +39,19 @@ assert.deepEqual(current.pending.records.map((r: { turnId: string })=>r.turnId),
 await call('/short-memory/set',initial,409);
 await call('/short-memory/set',{...initial,revision:1,throughTurnId:a},409);
 await call('/short-memory/set',{...initial,revision:1,entries:[{type:'task',id:'00000000-0000-4000-8000-000000000001'}]},422);
+// A metadata-only correction is live and does not invalidate a semantic summary.
+await call('/tsp/write',{...first,turn:2,summary:'SECOND RAW',project:'Test B'});
+assert.deepEqual((await call('/short-memory/get',{view:'index'})).needsRefreshTaskIds,[]);
+// A factual correction preserves the Turn ID but makes dependent summaries discoverable.
+assert.equal((await call('/tsp/write',{...first,turn:2,summary:'SECOND REVISED',project:'Test B'})).turnId,b);
+const stale = await call('/short-memory/get',{view:'project'});
+assert.deepEqual(stale.needsRefreshTaskIds,[taskId]);
+assert.match(stale.document,/NEEDS REVIEW/);
+assert.match(stale.document,/SECOND REVISED/);
+assert.deepEqual((await call('/task-summary/list',{needsRefreshOnly:true})).records.map((r: {taskId:string})=>r.taskId),[taskId]);
 await call('/task-summary/set',{taskId,summary:'SPLIT TASK',sources:[a]});
-await call('/tsp/write',{...first,turn:2,summary:'SECOND REVISED',project:'Test B'});
+assert.deepEqual((await call('/short-memory/get',{view:'index'})).needsRefreshTaskIds,[]);
+assert.deepEqual((await call('/task-summary/list',{needsRefreshOnly:true})).records,[]);
 const split = await call('/short-memory/get',{view:'time'});
 assert.match(split.document,/SPLIT TASK/);
 assert.match(split.document,/SECOND REVISED/);

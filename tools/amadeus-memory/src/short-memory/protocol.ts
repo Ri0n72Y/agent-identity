@@ -18,6 +18,7 @@ export const getShortMemorySchema = z.object({
 }).strict();
 export const listTasksSchema = z.object({
   afterTaskId: taskId.optional(),
+  needsRefreshOnly: z.boolean().optional(),
   limit: z.number().int().min(1).max(20).default(10),
 }).strict();
 const label = (max: number) => z.string().min(1).max(max).refine(s => s.trim() === s && !/[\x00-\x1f\x7f]/.test(s));

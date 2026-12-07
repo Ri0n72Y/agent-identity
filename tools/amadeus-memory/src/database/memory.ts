@@ -59,7 +59,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
     return (await db.rows('SELECT ' + turnFields + ' FROM type::record("tsp", $id);', { id: turnId })).map(decodeTurn)[0];
   }
   async function bySession(sessionId: string, turn: number) {
-    return (await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE sessionId = $session AND turn = $turn LIMIT 1;', { session: sessionId, turn })).map(decodeTurn)[0];
+    return (await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE sessionId = $sessionId AND turn = $turn LIMIT 1;', { sessionId, turn })).map(decodeTurn)[0];
   }
   const tsp: TspService = {
     async write(input, log = debug) {
@@ -80,9 +80,16 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
         const bytes = checkSize(record);
         log('tsp.write.begin', { turnId, bytes });
         const verb = previous ? 'UPDATE' : 'CREATE';
-        await db.query(verb + ' type::record("tsp", $id) CONTENT $data RETURN NONE;', {
-          id: turnId, data: { ...record, orderKey: orderKey(turnId) },
-        });
+        const write = verb + ' type::record("tsp", $id) CONTENT $data RETURN NONE;';
+        const vars = { id: turnId, data: { ...record, orderKey: orderKey(turnId) } };
+        if (previous && previous.summary !== record.summary) {
+          // Invalidate derived summaries atomically with the factual correction.
+          // Metadata-only corrections are read live and do not need recompression.
+          await db.query('BEGIN; ' + write +
+            ' UPDATE task_summary SET needsRefresh = true WHERE sources CONTAINS $id RETURN NONE; COMMIT;', vars);
+        } else {
+          await db.query(write, vars);
+        }
         log('tsp.write.complete', { turnId, bytes });
         return turnId;
       });
@@ -102,11 +109,11 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       const vars: Record<string, unknown> = { count: limit + 1 };
       const metadata = !('sessionId' in q);
       if ('sessionId' in q) {
-        conditions.push('sessionId = $session');
-        vars.session = q.sessionId;
+        conditions.push('sessionId = $sessionId');
+        vars.sessionId = q.sessionId;
         if (q.beforeTurn !== undefined) {
-          conditions.push('turn < $before');
-          vars.before = q.beforeTurn;
+          conditions.push('turn < $cursorBefore');
+          vars.cursorBefore = q.beforeTurn;
         }
       } else {
         if (q.source !== undefined) { conditions.push('source = $source'); vars.source = q.source; }
@@ -114,7 +121,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
         if (q.from !== undefined || q.to !== undefined) conditions.push('timestamp != NULL AND timestamp != NONE');
         if (q.from !== undefined) { conditions.push('timestamp >= $from'); vars.from = q.from; }
         if (q.to !== undefined) { conditions.push('timestamp < $to'); vars.to = q.to; }
-        if (q.beforeTurnId !== undefined) { conditions.push('orderKey < $before'); vars.before = orderKey(q.beforeTurnId); }
+        if (q.beforeTurnId !== undefined) { conditions.push('orderKey < $cursorBefore'); vars.cursorBefore = orderKey(q.beforeTurnId); }
       }
       const result = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE ' + conditions.join(' AND ') +
         ' ORDER BY ' + (metadata ? 'orderKey' : 'turn') + ' DESC LIMIT $count;', vars);
@@ -133,7 +140,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       return serialize(async () => {
         const sources = await db.rows('SELECT turnId FROM tsp WHERE orderKey IN $keys;', { keys: record.sources.map(orderKey) });
         if (sources.length !== record.sources.length) throw new FileError(422, 'Referenced TSP does not exist.');
-        await db.query('UPSERT type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: taskId, data: record });
+        await db.query('UPSERT type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: taskId, data: { ...record, needsRefresh: false } });
         log('task.write.complete', { taskId, bytes, sources: record.sources.length });
         return taskId;
       });
@@ -155,8 +162,8 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
 // Import only already migrated canonical JSON. Refuse conflicting data, never overwrite.
 export async function importTurn(db: Database, record: StoredTurn): Promise<boolean> {
   checkSize(record);
-  const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey = $key OR (sessionId = $session AND turn = $turn);',
-    { key: orderKey(record.turnId), session: record.sessionId, turn: record.turn });
+  const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey = $key OR (sessionId = $sessionId AND turn = $turn);',
+    { key: orderKey(record.turnId), sessionId: record.sessionId, turn: record.turn });
   if (rows.length) {
     if (rows.length !== 1 || JSON.stringify(decodeTurn(rows[0])) !== JSON.stringify(storedRecordSchema.parse(record)))
       throw new Error('Conflicting TSP in destination.');
@@ -176,6 +183,6 @@ export async function importTask(db: Database, record: TaskSummary): Promise<boo
       throw new Error('Conflicting Task Summary in destination.');
     return false;
   }
-  await db.query('CREATE type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: record.taskId, data: record });
+  await db.query('CREATE type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: record.taskId, data: { ...record, needsRefresh: true } });
   return true;
 }

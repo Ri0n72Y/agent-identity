@@ -36,3 +36,10 @@ test('Overlapping task summaries stay independently visible; event time is not d
   assert.match(output,/Unknown event time/);
   assert.doesNotMatch(output,/RAW C/);
 });
+
+test('A task needing review does not hide corrected raw text', () => {
+  const output = renderShortMemory([{ ...task, needsRefresh: true }, raw(b, 'CORRECTED RAW')], 'project');
+  assert.match(output, /NEEDS REVIEW/);
+  assert.match(output, /CORRECTED RAW/);
+  assert.match(output, /TASK RESULT/);
+});

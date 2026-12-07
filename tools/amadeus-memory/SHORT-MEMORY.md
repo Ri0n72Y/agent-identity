@@ -6,7 +6,7 @@ Scope: one user's recent experiences, not task-board state. TSP and Task Summary
 {"revision":0,"throughTurnId":null,"entries":[{"type":"tsp","id":"4194304"},{"type":"task","id":"00000000-0000-4000-8000-000000000001"}]}
 ```
 
-The example IDs are illustrative, not valid existing references. Revision prevents stale index replacement in the single-application-writer architecture. throughTurnId is the last explicitly processed allocation ID; it is not a timestamp or a claim that all earlier history belongs in memory. Null means no batch has been processed. Entries are unique typed references, max 200, chosen by the Agent; no stored duplicate prose, no TTL or deletion of underlying records.
+The example IDs are illustrative, not valid existing references. Revision prevents stale index replacement in the single-application-writer architecture. One designated Agent owns Short Memory maintenance and edits to Task Summaries referenced by it; other Agents may write TSPs and create unrelated Tasks, but must not concurrently edit the maintainer's Tasks or index. This is an operational constraint, not an identity/authorization mechanism; shared bearer keys cannot enforce it. throughTurnId is the last explicitly processed allocation ID; it is not a timestamp or a claim that all earlier history belongs in memory. Null means no batch has been processed. Entries are unique typed references, max 200, chosen by the Agent; no stored duplicate prose, no TTL or deletion of underlying records.
 
 ## API
 
@@ -14,20 +14,20 @@ All endpoints require the existing API bearer key. Existing six tools remain com
 
 | HTTP | Tool | Input / output |
 | --- | --- | --- |
-| POST /short-memory/get | get_short_memory | {view?:project/time/index,pendingLimit?:1–20}; returns revision, throughTurnId, entries, optional Markdown document, pending:{records,more} |
+| POST /short-memory/get | get_short_memory | {view?:project/time/index,pendingLimit?:1–20}; returns revision, throughTurnId, entries, optional Markdown document, pending:{records,more}, needsRefreshTaskIds:string[] |
 | POST /short-memory/set | set_short_memory | {revision,throughTurnId,entries}; returns {ok:true,revision:newRevision} |
-| POST /task-summary/list | list_task_summary | {afterTaskId?,limit?}; records and nextAfterTaskId (lexical UUID order) |
+| POST /task-summary/list | list_task_summary | {afterTaskId?,limit?,needsRefreshOnly?}; records (each includes needsRefresh) and nextAfterTaskId (lexical UUID order) |
 
 Get defaults to project grouping, pendingLimit 20. Index view omits the rendered document for recovery from oversized views. Pending batch is bounded by 20 records and 4 MiB of serialized data, ordered by allocation ID ascending, not by event time. Set can advance only to one of the next 20 bounded pending records; the Agent explicitly decides what to retain or omit. A 409 means reload/reconcile; missing reference is 422. Max index 200 refs and rendered text 4 MiB; reduce old refs when necessary. These are initial operational bounds, not semantic definitions of recent history.
 
-The read path bulk-resolves selected TSP and Task Summary references, derives Task project(s) and latest known event time from sources, marks unknown times/projects, groups and sorts without LLM. Unknown event times stay unknown; numeric Turn IDs only break ties. Selected Task sources suppress duplicate raw TSP display but leave raw references intact. Different Tasks may share sources. A Task spanning projects is grouped once under its combined project label. No copied summary or metadata is stored in Short Memory.
+The read path bulk-resolves selected TSP and Task Summary references, derives Task project(s) and latest known event time from sources, marks unknown times/projects, groups and sorts without LLM. Unknown event times stay unknown; numeric Turn IDs only break ties. Selected Task sources suppress duplicate raw TSP display only when the Task does not need review; raw references remain intact. Different Tasks may share sources. A Task spanning projects is grouped once under its combined project label. No copied summary or metadata is stored in Short Memory.
 
 ## Rolling procedure
 
 1. Read get_prompt({name:"short_memory"}), current Short Memory and pending TSPs.
 2. Use actual context and source records to decide Task boundaries. Update an existing task UUID via set_task_summary; split/merge by changing sources and creating other UUIDs when appropriate. Discover tasks via list_task_summary; no hard deletion of old tasks.
 3. Submit a new index with the observed revision and the last processed pending ID. Remove obsolete index references, not facts. Repeat only when needed.
-4. Corrections to referenced texts or metadata are visible at the next read. A historical correction outside the index does not become a new pending event: the cursor tracks newly allocated IDs, not all mutations. Reconsider such changes explicitly when relevant. Task and index writes are separate; if the index write fails, the saved Task remains discoverable. No automatic scheduler/model calls, no multi-writer coordination or cross-document atomic regrouping claimed.
+4. Referenced TSP text and source metadata are read live; Task Summary prose is not recomputed automatically. A changed TSP summary atomically marks all referencing Tasks as needsRefresh, including ones outside the current index. Imported summaries and records without the internal flag require review because original compression inputs are not known. get_short_memory exposes needsRefreshTaskIds in all views and labels affected prose; list_task_summary({needsRefreshOnly:true}) discovers affected Tasks globally. Retrieve their current source records, reconsider the summary, then explicitly save it via set_task_summary to clear the flag (or remove its index reference if obsolete). This save asserts the caller has reconsidered current sources; the flag does not prove semantic correctness, and a concurrent source edit before the save may require re-evaluation. Metadata-only edits do not set the flag. The pending cursor still tracks newly allocated IDs, not mutations. Task and index writes are separate; if the index write fails, the saved Task remains discoverable. No automatic scheduler/model calls, multi-writer coordination or cross-document atomic regrouping claimed.
 
 ## Management panel
 
