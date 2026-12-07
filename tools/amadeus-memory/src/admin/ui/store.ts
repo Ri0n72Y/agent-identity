@@ -154,8 +154,8 @@ export const useMemoryStore = create<MemoryState>()(
       set(d => { d.taskDrafts[task.taskId] ??= {summary:task.summary ?? '',covered:[],needsRead:false}; d.taskError=''; });
     },
     setTaskSummary(summary) {
-      const id=get().task?.taskId;
-      if(!id || get().pending || !get().taskDrafts[id] || get().taskDrafts[id].needsRead) return;
+      const s=get(),id=s.task?.taskId;
+      if(!id || s.pending || !s.taskDrafts[id] || s.taskDrafts[id].needsRead) return;
       set(s => { s.taskDrafts[id].summary=summary; s.taskError=''; });
     },
     toggleCoverage(id,checked) {
@@ -168,13 +168,13 @@ export const useMemoryStore = create<MemoryState>()(
       });
     },
     cancelTask() {
-      const {task,pending}=get();
-      if(!task || pending) return;
+      const {task,pending,taskDrafts}=get();
+      if(!task || pending || taskDrafts[task.taskId]?.needsRead) return;
       set(s => { delete s.taskDrafts[task.taskId]; s.taskError=''; });
     },
     async saveTask() {
       const s=get(),task=s.task;
-      if(s.pending || !task?.summarized || !task.new || (s.sourceId && s.tspDrafts[s.sourceId])) return;
+      if(s.pending || s.readError || !task?.summarized || !task.new || (s.sourceId && s.tspDrafts[s.sourceId])) return;
       const draft=s.taskDrafts[task.taskId];
       if(!draft || draft.needsRead) return;
       const covered=draft.covered.filter(id=>task.new!.includes(id));
@@ -204,12 +204,12 @@ export const useMemoryStore = create<MemoryState>()(
     },
     cancelTsp() {
       const s=get(),id=activeTurnId(s);
-      if(s.pending || !id) return;
+      if(s.pending || !id || s.tspDrafts[id]?.needsRead) return;
       set(d => { delete d.tspDrafts[id]; d.tspError=''; });
     },
     async saveTsp() {
       const s=get(),id=activeTurnId(s);
-      if(s.pending || !id || !s.turns[id]) return;
+      if(s.pending || s.readError || s.sourceError || !id || !s.turns[id]) return;
       const record=s.turns[id],draft=s.tspDrafts[id];
       if(!draft || draft.needsRead) return;
       const summary=draft.summary;

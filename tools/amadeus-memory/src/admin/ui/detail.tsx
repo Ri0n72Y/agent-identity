@@ -58,6 +58,7 @@ function TspPanelView({record,draft,pending,error,onEdit,onChange,onCancel,onSav
           <Button type="submit" disabled={pending}>{pending?'处理中…':'保存正文'}</Button>}
         <Button variant="outline" disabled={pending || draft.needsRead} onClick={onCancel}>取消编辑</Button>
       </div>
+      <p className="muted">未提交草稿保留在当前浏览器标签页。</p>
     </form> : <Button disabled={pending} onClick={onEdit}>编辑 TSP 正文</Button>}
     <CopyJson value={record} />
   </div>;
@@ -105,11 +106,14 @@ function TaskContentView({task,sourceId,locked,onSelect,sourcePanel}:{task:TaskR
       const records=task[field==='new'?'newRecords':'summarizedRecords'];
       return <section className="stack" key={field}>
         <h3>{field==='new'?'待摘要 TSP':'已摘要 TSP'} <Badge>{ids.length}</Badge></h3>
-        {ids.map(id=><div className="source-row" key={id}>
-          {records?.find(record=>record.turnId===id) && <TurnCard record={records.find(record=>record.turnId===id)!} preview={false} />}
-          <Button variant="outline" size="sm" disabled={locked} aria-expanded={sourceId===id} onClick={()=>onSelect(id)}>{sourceId===id?'收起':'查看 / 编辑'} · {id}</Button>
-          {sourceId===id && <div className="inline-tsp">{sourcePanel}</div>}
-        </div>)}
+        {ids.map(id=>{
+          const record=records?.find(record=>record.turnId===id);
+          return <div className="source-row" key={id}>
+            {record && <TurnCard record={record} preview={false} />}
+            <Button variant="outline" size="sm" disabled={locked} aria-expanded={sourceId===id} onClick={()=>onSelect(id)}>{sourceId===id?'收起':'查看 / 编辑'} · {id}</Button>
+            {sourceId===id && <div className="inline-tsp">{sourcePanel}</div>}
+          </div>;
+        })}
       </section>;
     })}
   </>;

@@ -18,7 +18,8 @@ type Routes = {
 
 /** @summary Preserve explicit HTTP rejection separately from transport failure. */
 export class HttpError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status=status; }
 }
 
 /** @summary Known pre-write rejection codes from the existing memory routes. */
