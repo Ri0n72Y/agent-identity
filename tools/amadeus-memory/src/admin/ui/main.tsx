@@ -17,18 +17,15 @@ const pages = {
 type Page = keyof typeof pages;
 const memoryPages = ['/', '/task', '/tsp'] as const;
 
-/** @summary Route pages and mount both reusable detail dialogs in the shared workspace. */
+/** @summary Route pages and mount exactly one reusable detail dialog in the shared workspace. */
 function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
   const { pathname, search } = useLocation();
   const page: Page = debugOnly ? '/debug' : Object.hasOwn(pages, pathname) ? pathname as Page : '/';
-  const taskId = useMemoryStore(s => s.taskId);
-  const tsp = useMemoryStore(s => s.tsp);
+  const detail = useMemoryStore(s => s.detail);
   const refresh = useMemoryStore(s => s.refresh);
   const open = useMemoryStore(s => s.openDetail);
-  const closeTask = useMemoryStore(s => s.closeTask);
-  const closeTsp = useMemoryStore(s => s.closeTsp);
-  const savedTask = useMemoryStore(s => s.savedTask);
-  const savedTsp = useMemoryStore(s => s.savedTsp);
+  const close = useMemoryStore(s => s.closeDetail);
+  const saved = useMemoryStore(s => s.savedDetail);
   const reload = useMemoryStore(s => s.refreshMemory);
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
     <Routes>
@@ -44,9 +41,9 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
         <Route path="*" element={<Navigate replace to="/" />} />
       </>}
     </Routes>
-    {!debugOnly && taskId && <TaskDialog key={taskId} id={taskId} refresh={refresh}
-      onOpenTsp={(id,readOnly) => open({type:'tsp',id},readOnly)} onClose={closeTask} onSaved={savedTask} />}
-    {!debugOnly && tsp && <TspDialog key={tsp.id} id={tsp.id} readOnly={tsp.readOnly} onClose={closeTsp} onSaved={savedTsp} />}
+    {!debugOnly && detail && (detail.type === 'task'
+      ? <TaskDialog key={detail.id} id={detail.id} onClose={close} onSaved={saved} onSourceSaved={reload} />
+      : <TspDialog key={detail.id} id={detail.id} onClose={close} onSaved={saved} />)}
   </MemoryView>;
 }
 

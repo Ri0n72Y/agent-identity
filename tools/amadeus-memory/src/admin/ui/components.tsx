@@ -3,12 +3,13 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
 import { clsx as cn } from 'clsx';
+import { XIcon } from './icons/x.tsx';
 
 // Local shadcn-style primitives: semantic tokens, data slots, variants and composition.
 // Native form controls and dialog retain browser accessibility without a second UI runtime.
 const buttonVariants = cva('button', {
   variants: { variant: { default: 'button-primary', outline: 'button-outline', ghost: 'button-ghost' },
-    size: { default: 'button-md', sm: 'button-sm' } },
+    size: { default: 'button-md', sm: 'button-sm', icon: 'button-icon' } },
   defaultVariants: { variant: 'default', size: 'default' },
 });
 
@@ -39,8 +40,8 @@ export function Empty({ children }: { children: ReactNode }) { return <div data-
 export function Separator() { return <hr data-slot="separator" />; }
 export function Skeleton() { return <div data-slot="skeleton" role="status">读取中…</div>; }
 
-/** @summary Modal shell with native focus, Escape handling and a named title. */
-export function Dialog({ title, busy, onClose, children }: { title: string; busy: boolean; onClose: () => void; children: ReactNode }) {
+/** @summary Single modal content with native inert backdrop, no light dismiss, and explicit close. */
+export function Dialog({ title, busy, onClose, children, className }: { title: string; busy: boolean; onClose: () => void; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -48,11 +49,13 @@ export function Dialog({ title, busy, onClose, children }: { title: string; busy
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} data-slot="dialog" aria-labelledby={titleId} onCancel={event => {
-    event.preventDefault();
-    if (!busy) onClose();
-  }}>
-    <header className="dialog-header"><h2 id={titleId}>{title}</h2><Button variant="outline" size="sm" disabled={busy} onClick={onClose}>关闭</Button></header>
-    {children}
+  return <dialog ref={ref} data-slot="dialog" className={className} aria-labelledby={titleId} onCancel={event => event.preventDefault()}>
+    <header data-slot="dialog-header" className="dialog-header">
+      <h2 id={titleId} data-slot="dialog-title">{title}</h2>
+      <Button variant="ghost" size="icon" aria-label="关闭弹窗" title="关闭弹窗" disabled={busy} onClick={onClose}>
+        <XIcon />
+      </Button>
+    </header>
+    <div data-slot="dialog-content" className="dialog-content">{children}</div>
   </dialog>;
 }

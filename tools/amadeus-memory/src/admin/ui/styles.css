@@ -73,3 +73,14 @@ pre { background:var(--sidebar); border:1px solid var(--border); border-radius:v
 .debug-terminal { height:clamp(320px,65dvh,800px); min-width:0; overflow:hidden; }
 [data-connection=online] [data-slot=badge] { color:#7bdcae; }
 [data-connection=offline] [data-slot=badge] { color:var(--destructive); }
+
+.button-icon { width:34px; height:34px; padding:0; flex:none; }
+.button-icon svg { width:20px; height:20px; pointer-events:none; }
+[data-slot=dialog] { padding:0; overflow:hidden; }
+[data-slot=dialog]::backdrop { background:rgb(0 0 0 / .68); pointer-events:auto; }
+[data-slot=dialog-header] { margin:0; padding:14px 20px; border-bottom:1px solid var(--border); }
+[data-slot=dialog-content] { display:flex; flex-direction:column; gap:12px; padding:20px; max-height:calc(88dvh - 64px); overflow:auto; overscroll-behavior:contain; }
+[data-slot=dialog].task-dialog { width:min(1040px,calc(100vw - 24px)); }
+.inline-tsp { border:1px solid var(--border); border-radius:var(--radius); padding:12px; background:var(--background); }
+.source-row { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.source-row > .button { align-self:flex-start; max-width:100%; }

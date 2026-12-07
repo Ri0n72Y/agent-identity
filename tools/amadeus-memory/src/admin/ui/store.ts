@@ -1,30 +1,21 @@
 import { create } from 'zustand';
 import type { MemoryRef } from '../../short-memory/protocol.ts';
 
-type TspSelection = { id: string; readOnly: boolean };
 type MemoryState = {
-  taskId: string | null;
-  tsp: TspSelection | null;
+  detail: MemoryRef | null;
   refresh: number;
-  openDetail: (ref: MemoryRef, readOnly?: boolean) => void;
-  closeTask: () => void;
-  closeTsp: () => void;
+  openDetail: (ref: MemoryRef) => void;
+  closeDetail: () => void;
   refreshMemory: () => void;
-  savedTask: () => void;
-  savedTsp: () => void;
+  savedDetail: () => void;
 };
 
-/** @summary Shared dialogs and data refresh; route queries own filters, forms own drafts. */
+/** @summary Own the single active dialog and refresh signal; route queries own filters. */
 export const useMemoryStore = create<MemoryState>(set => ({
-  taskId: null,
-  tsp: null,
+  detail: null,
   refresh: 0,
-  openDetail: (ref, readOnly = false) => ref.type === 'task'
-    ? set({ taskId: ref.id, tsp: null })
-    : set({ tsp: { id: ref.id, readOnly } }),
-  closeTask: () => set({ taskId: null, tsp: null }),
-  closeTsp: () => set({ tsp: null }),
+  openDetail: detail => set({ detail }),
+  closeDetail: () => set({ detail: null }),
   refreshMemory: () => set(s => ({ refresh: s.refresh + 1 })),
-  savedTask: () => set(s => ({ taskId: null, tsp: null, refresh: s.refresh + 1 })),
-  savedTsp: () => set(s => ({ tsp: null, refresh: s.refresh + 1 })),
+  savedDetail: () => set(s => ({ detail: null, refresh: s.refresh + 1 })),
 }));
