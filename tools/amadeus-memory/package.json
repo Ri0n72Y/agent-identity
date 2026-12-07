@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/connector.test.ts tests/short-memory.test.ts",
     "migrate": "node src/database/migrate.ts",
-    "check:short": "node src/check-short.ts --disposable"
+    "check:short": "node src/check-short.ts --disposable",
+    "build:admin": "esbuild src/admin/ui/main.tsx --bundle --minify --jsx=automatic --outdir=dist/admin --entry-names=memory --define:process.env.NODE_ENV=\\\"production\\\""
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -25,6 +26,18 @@
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "esbuild": "0.25.12",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
     "typescript": "^5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

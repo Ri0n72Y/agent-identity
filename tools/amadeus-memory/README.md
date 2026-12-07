@@ -24,6 +24,10 @@ TSP: one turn's experience, stable Snowflake string ID, sessionId/turn, summary,
 
 Legacy Task JSON {taskId,summary,sources} is converted on offline import. This is a deliberate contract change for Task tools; do not apply the new Sites schema to the running old FS service. The old runtime documentation remains accessible at [the previous revision](https://github.com/Ri0n72Y/agent-identity/blob/00e3b466db2e6efa3d4452918e414dc24d48b9f8/tools/amadeus-memory/README.md); old filesystem modules and tests are retained for historical compatibility/reference, not the live runtime. Legacy init and FS_ROOT commands are not part of Docker deployment.
 
+## Private frontend
+
+The memory panel is a React/TypeScript application in src/admin/ui, composed from locally maintained shadcn-style primitives. No CLI or external browser assets. Run `pnpm install --frozen-lockfile` and `pnpm build:admin` before starting the source server; Docker builds the fixed assets automatically. The independent xterm debug terminal retains its existing implementation. Local visual acceptance is separate from CI.
+
 ## Verification
 
 `pnpm typecheck`, `pnpm test` (legacy filesystem behavior and pure rendering); `docker compose exec memory node src/check.ts` for real API acceptance. Run the separate disposable check in SHORT-MEMORY.md on an empty test DB only, before ordinary API checks. Verify migration, restart, offline failure and backup/restore on the target host before cutover. Do not interpret passing pure tests as database integration acceptance.

@@ -54,8 +54,8 @@ export async function createAdminApp(port: number, memory?: MemoryPanel) {
     [memory ? '/debug' : '/', './index.html', 'text/html; charset=utf-8'],
     ...(memory ? [
       ['/', './memory.html', 'text/html; charset=utf-8'],
-      ['/memory.js', './memory.js', 'text/javascript; charset=utf-8'],
-      ['/memory.css', './memory.css', 'text/css; charset=utf-8'],
+      ['/memory.js', '../../dist/admin/memory.js', 'text/javascript; charset=utf-8'],
+      ['/memory.css', '../../dist/admin/memory.css', 'text/css; charset=utf-8'],
     ] as const : []),
     ['/admin.js', './admin.js', 'text/javascript; charset=utf-8'],
     ['/admin.css', './admin.css', 'text/css; charset=utf-8'],
