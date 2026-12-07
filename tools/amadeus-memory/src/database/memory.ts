@@ -14,10 +14,10 @@ const maxRecord = 1024 * 1024;
 const maxPage = 4 * maxRecord;
 // Lexicographic ordering of fixed-width decimal strings preserves 63-bit precision.
 // External IDs and all API representations remain unchanged.
-const orderKey = (id: string) => id.padStart(19, '0');
-const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, orderKey';
-const taskFields = 'taskId, summary, sources';
-function decodeTurn(value: unknown): StoredTurn {
+export const orderKey = (id: string) => id.padStart(19, '0');
+export const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, orderKey';
+export const taskFields = 'taskId, summary, sources';
+export function decodeTurn(value: unknown): StoredTurn {
   const { orderKey: key, ...record } = value as StoredTurn & { orderKey: string };
   const parsed = storedRecordSchema.parse(record);
   if (key !== orderKey(parsed.turnId)) throw new Error('Invalid persisted Turn ordering.');
@@ -44,7 +44,7 @@ function page(rows: StoredTurn[], limit: number, metadata: boolean): TspPage {
     : { records: records.reverse(), nextBeforeTurn: more ? oldest!.turn : null };
 }
 
-export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspService; tasks: TaskSummaryService }> {
+export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspService; tasks: TaskSummaryService; serialize: <T>(work: () => Promise<T>) => Promise<T> }> {
   // Retain the existing worker-zero allocator: one application writer per database.
   // A unique index and CREATE (not UPSERT) reject allocation collisions.
   const latest = await db.rows('SELECT orderKey FROM tsp ORDER BY orderKey DESC LIMIT 1;');
@@ -149,7 +149,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       return record;
     },
   };
-  return { tsp, tasks };
+  return { tsp, tasks, serialize };
 }
 
 // Import only already migrated canonical JSON. Refuse conflicting data, never overwrite.

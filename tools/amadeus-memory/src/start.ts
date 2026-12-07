@@ -6,12 +6,17 @@ import { createAdminApp } from './admin/app.ts';
 import { createDatabase, initializeDatabase } from './database/surreal.ts';
 import { createDatabaseMemory } from './database/memory.ts';
 
+import { createCatalog } from './database/catalog.ts';
+import { createShortMemory } from './short-memory/service.ts';
+
 const config = readRuntimeConfig();
 const db = createDatabase(readDatabaseConfig());
 await initializeDatabase(db);
-const { tsp, tasks } = await createDatabaseMemory(db);
-const app = createApp(tsp, tasks, config.key, debug, async () => { await db.query('RETURN 1;'); });
-const admin = await createAdminApp(config.adminPort);
+const { tsp, tasks, serialize } = await createDatabaseMemory(db);
+const catalog = createCatalog(db);
+const short = createShortMemory(db, catalog, serialize);
+const app = createApp(tsp, tasks, config.key, debug, async () => { await db.query('RETURN 1;'); }, { short, catalog });
+const admin = await createAdminApp(config.adminPort, { tsp, tasks, short, catalog });
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, info => {
   debug('service.listening', { host: config.host, port: info.port });
 });

@@ -39,6 +39,8 @@ export async function initializeDatabase(db: Database) {
   await db.query(`
     DEFINE TABLE IF NOT EXISTS tsp SCHEMALESS;
     DEFINE TABLE IF NOT EXISTS task_summary SCHEMALESS;
+    DEFINE TABLE IF NOT EXISTS short_memory SCHEMALESS;
+    DEFINE INDEX IF NOT EXISTS task_identity ON TABLE task_summary FIELDS taskId UNIQUE;
     DEFINE INDEX IF NOT EXISTS tsp_session_turn ON TABLE tsp FIELDS sessionId, turn UNIQUE;
     DEFINE INDEX IF NOT EXISTS tsp_order ON TABLE tsp FIELDS orderKey UNIQUE;
     DEFINE INDEX IF NOT EXISTS tsp_project ON TABLE tsp FIELDS project, orderKey;

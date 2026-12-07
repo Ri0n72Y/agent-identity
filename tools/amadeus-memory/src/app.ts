@@ -15,9 +15,14 @@ import { getTaskSummarySchema, setTaskSummarySchema } from './task-summary/proto
 import type { TaskSummaryService } from './task-summary/service.ts';
 import { getPrompt, getPromptSchema } from './prompts/service.ts';
 
+import type { ShortMemoryService } from './short-memory/service.ts';
+import type { Catalog } from './database/catalog.ts';
+import { getShortMemorySchema, shortIndexSchema, listTasksSchema } from './short-memory/protocol.ts';
+
+export type MemoryViews = { short: ShortMemoryService; catalog: Catalog };
 type AppEnv = { Variables: { requestId: string } };
 
-export function createApp(tsp: TspService, tasks: TaskSummaryService, token: string, log: DebugLog = debug, checkHealth: () => Promise<void> = async () => {}) {
+export function createApp(tsp: TspService, tasks: TaskSummaryService, token: string, log: DebugLog = debug, checkHealth: () => Promise<void> = async () => {}, views?: MemoryViews) {
   if (token.length < 32) throw new Error('Invalid API key.');
   const app = new Hono<AppEnv>();
   const trace = (requestId: string): DebugLog =>
@@ -28,7 +33,7 @@ export function createApp(tsp: TspService, tasks: TaskSummaryService, token: str
     c.set('requestId', requestId);
     c.header('X-Request-Id', requestId);
     const started = performance.now();
-    const path = ['/health', '/tsp/write', '/tsp/get', '/task-summary/set', '/task-summary/get', '/prompt/get'].includes(c.req.path) ? c.req.path : '<unmatched>';
+    const path = ['/health', '/tsp/write', '/tsp/get', '/task-summary/set', '/task-summary/get', '/prompt/get', '/short-memory/get', '/short-memory/set', '/task-summary/list'].includes(c.req.path) ? c.req.path : '<unmatched>';
     const fields = { requestId, method: c.req.method, path };
     log('http.request', fields);
     try {
@@ -91,5 +96,10 @@ export function createApp(tsp: TspService, tasks: TaskSummaryService, token: str
   app.post('/prompt/get', zValidator<typeof getPromptSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getPromptSchema, logValidationFailure), async c => {
     return c.json(await getPrompt(c.req.valid('json'), trace(c.get('requestId'))));
   });
+  if (views) {
+    app.post('/short-memory/get', zValidator('json', getShortMemorySchema), async c => c.json(await views.short.get(c.req.valid('json'))));
+    app.post('/short-memory/set', zValidator('json', shortIndexSchema), async c => c.json(await views.short.set(c.req.valid('json'))));
+    app.post('/task-summary/list', zValidator('json', listTasksSchema), async c => c.json(await views.catalog.listTasks(c.req.valid('json'))));
+  }
   return app;
 }
