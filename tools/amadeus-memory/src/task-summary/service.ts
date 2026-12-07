@@ -4,7 +4,7 @@ import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
 import type { TspService } from '../tsp/service.ts';
-import { getTaskSummarySchema, taskSummarySchema, setTaskSummarySchema, taskRefs, convertLegacyTask } from './protocol.ts';
+import { getTaskSummarySchema, taskSummarySchema, setTaskSummarySchema, taskRefs, convertLegacyTask, projectTask, expandedTaskLists } from './protocol.ts';
 import type { GetTaskSummary, TaskSummary, SetTaskSummary, TaskRead } from './protocol.ts';
 
 const directory = 'task-summary';
@@ -64,17 +64,20 @@ export function createTaskSummaryService(fs: FileSystemService, tsp: TspService)
         throw new Error('Persisted Task Summary identity or schema mismatch.');
       }
       log('task.read.complete', { path, bytes: Buffer.byteLength(text, 'utf8'), sources: taskRefs(record).length });
-      if (query.data.view === 'index') return record;
-      const newRecords = [];
-      let bytes = Buffer.byteLength(JSON.stringify(record));
-      for (const turnId of record.new) {
-        const turn = (await tsp.get({ turnId }, log)).records[0];
-        if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
-        bytes += Buffer.byteLength(JSON.stringify(turn));
-        if (bytes > 4 * 1024 * 1024) throw new FileError(413, 'Expanded Task exceeds 4 MiB; use index view.');
-        newRecords.push(turn);
+      const result = projectTask(record, query.data);
+      let bytes = Buffer.byteLength(JSON.stringify(result));
+      for (const field of expandedTaskLists(query.data)) {
+        const records = [];
+        for (const turnId of record[field]) {
+          const turn = (await tsp.get({ turnId }, log)).records[0];
+          if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
+          bytes += Buffer.byteLength(JSON.stringify(turn));
+          if (bytes > 4 * 1024 * 1024) throw new FileError(413, 'Expanded Task exceeds 4 MiB; request fewer fields or includeTSP:false.');
+          records.push(turn);
+        }
+        result[field === 'new' ? 'newRecords' : 'summarizedRecords'] = records;
       }
-      return { ...record, newRecords };
+      return result;
     },
   };
 }

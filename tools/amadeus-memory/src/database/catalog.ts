@@ -84,8 +84,7 @@ export function createCatalog(db: Database) {
     // raw text that would be suppressed by the same view.
     const covered = new Set([...tasks.values()].flatMap(taskRefs));
     const visible = refs.filter(ref => ref.type !== 'tsp' || !covered.has(ref.id));
-    const rawIds = [...new Set([...visible.filter(r => r.type === 'tsp').map(r => r.id),
-      ...[...tasks.values()].flatMap(task => task.new)])];
+    const rawIds = visible.filter(r => r.type === 'tsp').map(r => r.id);
     for (const ids of batches(rawIds, 10)) {
       for (const row of await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
         const turn = decodeTurn(row); account(turn.summary); turns.set(turn.turnId, turn);
@@ -109,10 +108,6 @@ export function createCatalog(db: Database) {
         const origin = origins.get(id);
         if (!origin) throw new FileError(422, 'Referenced Task source does not exist.');
         return origin;
-      }), task.new.map(id => {
-        const turn = turns.get(id);
-        if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
-        return turn;
       }));
     });
   }

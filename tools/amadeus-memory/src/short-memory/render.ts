@@ -55,12 +55,9 @@ export function renderShortMemory(entries: Resolved[], view: 'project' | 'time')
 export function turnEntry(turn: StoredTurn): Resolved {
   return { ref: { type: 'tsp', id: turn.turnId }, summary: turn.summary, origins: [turn] };
 }
-export function taskEntry(task: TaskSummary, origins: Origin[], newRecords: StoredTurn[]): Resolved {
+export function taskEntry(task: TaskSummary, origins: Origin[]): Resolved {
   const lines: string[] = [];
   if (task.summary !== null) lines.push('Summary (' + task.summarized.length + ' summarized TSP):', task.summary);
-  if (newRecords.length) {
-    lines.push('New experiences (' + newRecords.length + ' unsummarized TSP):');
-    for (const turn of newRecords) lines.push('- TSP ' + turn.turnId + ': ' + turn.summary);
-  }
+  if (task.new.length) lines.push('New experiences (' + task.new.length + ' unsummarized TSP): ' + task.new.join(', ') + '. Read this Task to expand.');
   return { ref: { type: 'task', id: task.taskId }, summary: lines.join('\n'), origins };
 }
