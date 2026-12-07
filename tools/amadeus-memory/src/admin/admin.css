@@ -22,3 +22,5 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 16
 #terminal { flex: 1; min-height: 0; padding: 12px; overflow: hidden; }
 footer { padding: 0 18px 12px; }
 @media (max-width: 560px) { header { padding: 12px; flex-wrap: wrap; } main { margin: 8px; } .subtitle { display: none; } }
+
+a { color: #83b4ff; }

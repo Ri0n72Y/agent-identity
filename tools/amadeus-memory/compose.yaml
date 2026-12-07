@@ -18,6 +18,7 @@ services:
     build: .
     environment:
       LOCAL_API_KEY: ${LOCAL_API_KEY:?Set LOCAL_API_KEY}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
       SURREAL_URL: http://surreal:8000
       SURREAL_USER: ${SURREAL_USER:?Set SURREAL_USER}
       SURREAL_PASS: ${SURREAL_PASS:?Set SURREAL_PASS}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Amadeus Memory</title>
+  <link rel="stylesheet" href="/memory.css">
+  <script defer src="/memory.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="mark">A</span><div><strong>Amadeus</strong><small>Memory console</small></div></div>
+    <nav aria-label="Memory">
+      <p>MEMORY</p>
+      <button data-page="tsp" aria-current="page">TSP List</button>
+      <button data-page="short">Short Memory</button>
+      <button data-page="task">Task Memory</button>
+      <p>SYSTEM</p>
+      <a href="/debug">DEBUG Terminal ↗</a>
+    </nav>
+    <div class="private">Private · Read-only</div>
+  </aside>
+  <main>
+    <header class="page-header"><div><div class="eyebrow">MEMORY MANAGEMENT</div><h1 id="title">TSP List</h1><p id="description"></p></div><button id="refresh">刷新</button></header>
+    <section id="filters" class="filters" aria-label="筛选条件"></section>
+    <div id="status" role="status" aria-live="polite"></div>
+    <section id="content" aria-label="记忆记录"></section>
+    <div id="pagination" class="pagination" hidden><button id="prev">上一页</button><span id="page-number"></span><button id="next">下一页</button></div>
+  </main>
+  <dialog id="detail"><header><h2 id="detail-title">记录详情</h2><button id="close-detail" aria-label="关闭">关闭</button></header><div id="detail-body"></div></dialog>
+</body>
+</html>
