@@ -1,0 +1,40 @@
+services:
+  surreal:
+    image: surrealdb/surrealdb:v4.0.2
+    command: ["start", "--bind", "0.0.0.0:8000", "surrealkv:/data/memory.db"]
+    environment:
+      SURREAL_USER: ${SURREAL_USER:?Set SURREAL_USER}
+      SURREAL_PASS: ${SURREAL_PASS:?Set SURREAL_PASS}
+      SURREAL_QUERY_TIMEOUT: 10s
+    volumes:
+      - memory-data:/data
+    healthcheck:
+      test: ["CMD", "/surreal", "is-ready", "--endpoint", "http://127.0.0.1:8000"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+  memory:
+    build: .
+    environment:
+      LOCAL_API_KEY: ${LOCAL_API_KEY:?Set LOCAL_API_KEY}
+      SURREAL_URL: http://surreal:8000
+      SURREAL_USER: ${SURREAL_USER:?Set SURREAL_USER}
+      SURREAL_PASS: ${SURREAL_PASS:?Set SURREAL_PASS}
+      BIND_HOST: 0.0.0.0
+      PORT: "3182"
+      ADMIN_PORT: "3183"
+    depends_on:
+      surreal:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3182:3182"
+      - "127.0.0.1:3183:3183"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3182/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY},signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+    restart: unless-stopped
+volumes:
+  memory-data:

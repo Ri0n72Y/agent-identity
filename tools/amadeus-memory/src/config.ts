@@ -44,3 +44,21 @@ export function readConfig() {
   }
   return { root, port, adminPort, host: '127.0.0.1', key: secret('LOCAL_API_KEY') };
 }
+
+export function readDatabaseConfig() {
+  const url = new URL(process.env.SURREAL_URL ?? 'http://127.0.0.1:8000');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid SURREAL_URL origin.');
+  return { endpoint: url.origin, username: secret('SURREAL_USER'), password: secret('SURREAL_PASS') };
+}
+
+export function readRuntimeConfig() {
+  loadSecrets();
+  const port = Number(process.env.PORT ?? '3182');
+  const adminPort = Number(process.env.ADMIN_PORT ?? '3183');
+  const host = process.env.BIND_HOST ?? '127.0.0.1';
+  if (![port, adminPort].every(p => Number.isInteger(p) && p >= 1 && p <= 65535) || port === adminPort)
+    throw new Error('Invalid listener ports.');
+  if (host !== '127.0.0.1' && host !== '0.0.0.0') throw new Error('Invalid BIND_HOST.');
+  return { port, adminPort, host, key: secret('LOCAL_API_KEY') };
+}

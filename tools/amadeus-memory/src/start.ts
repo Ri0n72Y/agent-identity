@@ -1,24 +1,22 @@
 import { debug } from './debug.ts';
 import { serve } from '@hono/node-server';
-import { readConfig } from './config.ts';
+import { readRuntimeConfig, readDatabaseConfig } from './config.ts';
 import { createApp } from './app.ts';
 import { createAdminApp } from './admin/app.ts';
-import { createFileSystem } from './filesystem/local.ts';
+import { createDatabase, initializeDatabase } from './database/surreal.ts';
+import { createDatabaseMemory } from './database/memory.ts';
 
-import { createTspService } from './tsp/service.ts';
-import { createTaskSummaryService } from './task-summary/service.ts';
-
-const config = readConfig();
-debug('service.starting', { host: config.host, port: config.port, root: config.root });
-const fs = await createFileSystem(config.root);
-const tsp = await createTspService(fs);
-const app = createApp(tsp, createTaskSummaryService(fs, tsp), config.key);
+const config = readRuntimeConfig();
+const db = createDatabase(readDatabaseConfig());
+await initializeDatabase(db);
+const { tsp, tasks } = await createDatabaseMemory(db);
+const app = createApp(tsp, tasks, config.key, debug, async () => { await db.query('RETURN 1;'); });
 const admin = await createAdminApp(config.adminPort);
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, info => {
-  debug('service.listening', { host: config.host, port: info.port, root: config.root });
+  debug('service.listening', { host: config.host, port: info.port });
 });
 const adminServer = serve({ fetch: admin.fetch, hostname: config.host, port: config.adminPort }, info => {
-  debug('admin.listening', { url: 'http://' + config.host + ':' + info.port });
+  debug('admin.listening', { url: 'http://127.0.0.1:' + info.port });
 });
 function stop(signal: string) {
   debug('service.stopping', { signal });

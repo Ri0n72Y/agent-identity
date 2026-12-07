@@ -17,7 +17,7 @@ import { getPrompt, getPromptSchema } from './prompts/service.ts';
 
 type AppEnv = { Variables: { requestId: string } };
 
-export function createApp(tsp: TspService, tasks: TaskSummaryService, token: string, log: DebugLog = debug) {
+export function createApp(tsp: TspService, tasks: TaskSummaryService, token: string, log: DebugLog = debug, checkHealth: () => Promise<void> = async () => {}) {
   if (token.length < 32) throw new Error('Invalid API key.');
   const app = new Hono<AppEnv>();
   const trace = (requestId: string): DebugLog =>
@@ -73,7 +73,7 @@ export function createApp(tsp: TspService, tasks: TaskSummaryService, token: str
     if (!result.success) trace(c.get('requestId'))('http.validation_failed', { status: 400 });
   }
 
-  app.get('/health', c => c.json({ ok: true }));
+  app.get('/health', async c => { await checkHealth(); return c.json({ ok: true }); });
   app.post('/tsp/write', zValidator<typeof recordSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', recordSchema, logValidationFailure), async c => {
     const turnId = await tsp.write(c.req.valid('json'), trace(c.get('requestId')));
     return c.json({ ok: true, turnId });

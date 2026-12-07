@@ -1,3 +1,7 @@
+# SurrealDB deployment transition (draft)
+
+The default runtime now targets SurrealDB rather than JSON storage. See [DEPLOYMENT.md](DEPLOYMENT.md) for the new startup, import, backup and acceptance procedure. The material below describes the previous filesystem implementation and remains as historical protocol/migration reference; old filesystem startup and direct JSON read commands do not apply to the new runtime.
+
 # Amadeus Memory
 
 Amadeus Memory is a harness-independent memory and continuity service in development. A private ChatGPT Sites MCP plugin calls its local HTTP service via Cloudflare Tunnel, with bearer authentication and optional Cloudflare Access. The service uses Hono, Zod, native Node filesystem and Axios for acceptance checks. The filesystem service is injected into the HTTP application; the configured storage directory is independent of the application code.

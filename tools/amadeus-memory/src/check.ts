@@ -1,9 +1,8 @@
 import axios from 'axios';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { readConfig, secret } from './config.ts';
+import { readRuntimeConfig, secret } from './config.ts';
 import { createClient } from './client.ts';
 
 function remoteOrigin(args: string[]): string | undefined {
@@ -16,8 +15,8 @@ function remoteOrigin(args: string[]): string | undefined {
 }
 
 async function check(remote?: string) {
-  const config = readConfig();
-  const origin = remote ?? 'http://' + config.host + ':' + config.port;
+  const config = readRuntimeConfig();
+  const origin = remote ?? 'http://' + '127.0.0.1' + ':' + config.port;
   const useAccess = !!remote && (process.env.CF_ACCESS_CLIENT_ID !== undefined || process.env.CF_ACCESS_CLIENT_SECRET !== undefined);
   const cloudflare: Record<string, string> = useAccess ? {
     'CF-Access-Client-Id': secret('CF_ACCESS_CLIENT_ID'),
@@ -43,10 +42,8 @@ async function check(remote?: string) {
   const sessionId = 'check-' + randomUUID();
   const metadata = { source: 'acceptance', project: sessionId, timestamp: '2026-12-07T07:49:00.000Z' };
   const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。', ...metadata };
-  const absolute = join(config.root, 'tsp', 'turn-summary', Buffer.from(sessionId, 'utf8').toString('hex'), '7.json');
   const turnId = (await call('/tsp/write', record)).turnId;
   const stored = { ...record, turnId };
-  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), stored);
   assert.deepEqual((await call('/tsp/get', { sessionId, turn: 7 })).records, [stored]);
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [stored]);
   const next = { ...record, turn: 10, summary: '我记录了下一轮。' };
@@ -54,7 +51,6 @@ async function check(remote?: string) {
   const revised = { sessionId, turn: 7, summary: '我修订了第七轮。' };
   assert.equal((await call('/tsp/write', revised)).turnId, turnId);
   const revisedStored = { ...revised, ...metadata, turnId };
-  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), revisedStored);
   assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revisedStored, nextStored], nextBeforeTurn: null });
   assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [nextStored], nextBeforeTurn: 10 });
   assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
@@ -62,7 +58,7 @@ async function check(remote?: string) {
   const filtered = await call('/tsp/get', { project: sessionId, source: 'acceptance', from: metadata.timestamp, limit: 1 });
   assert.deepEqual(filtered, { records: [nextStored], nextBeforeTurn: null, nextBeforeTurnId: nextStored.turnId });
   assert.deepEqual((await call('/tsp/get', { project: sessionId, beforeTurnId: filtered.nextBeforeTurnId })).records, [revisedStored]);
-  console.log('PASS: real TSP JSON round-trip, stable IDs, metadata preservation and filtered pagination: ' + sessionId);
+  console.log('PASS: TSP API round-trip, stable IDs, metadata preservation and filtered pagination: ' + sessionId);
   const prompt = await call('/prompt/get', { name: 'task_summary' });
   assert.deepEqual(prompt, {
     name: 'task_summary',
@@ -73,15 +69,12 @@ async function check(remote?: string) {
   const input = { summary: '我验证了 Task Summary。', sources: [turnId, nextStored.turnId] };
   const { taskId } = await call('/task-summary/set', input);
   const task = { ...input, taskId };
-  const path = join(config.root, 'task-summary', taskId + '.json');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
   assert.deepEqual(await call('/task-summary/get', { taskId }), task);
   const revisedTask = { ...task, summary: '我修订了任务摘要。' };
   assert.equal((await call('/task-summary/set', revisedTask)).taskId, taskId);
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revisedTask);
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [revisedStored]);
   denied((await createClient(origin, cloudflare).post('/task-summary/get', { taskId })).status);
-  console.log('PASS: real Task Summary JSON round-trip and independent replacement: ' + taskId);
+  console.log('PASS: Task Summary API round-trip and independent replacement: ' + taskId);
 }
 
 try {

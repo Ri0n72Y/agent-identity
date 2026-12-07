@@ -1,5 +1,9 @@
 # AGENTS.md — Amadeus Memory
 
+## Current transition (supersedes conflicting historical instructions below)
+
+Use SurrealDB 4.0.2 with SurrealKV and Docker Compose, one application writer initially. The database is authoritative; old filesystem implementation is retained only for historical tests/migration/rollback. Preserve external protocol and IDs. Use bound HTTP RPC via Axios. Do not log database payloads or credentials. Keep API bearer auth and management listener private; publish only loopback ports. See DEPLOYMENT.md. No vector, graph, Short Memory or panel changes in this storage migration. Validate real database behavior before deployment.
+
 ## Purpose and scope
 
 Amadeus Memory is a harness-independent memory and continuity service. Ordinary ChatGPT Web currently reaches its local HTTP service through a private Sites MCP plugin and Cloudflare Tunnel. Cloudflare Access is optional. The current target is Windows with Node.js 26 and pnpm.

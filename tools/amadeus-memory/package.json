@@ -10,7 +10,8 @@
     "start": "node src/start.ts",
     "check": "node src/check.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/connector.test.ts"
+    "test": "node --test tests/connector.test.ts",
+    "migrate": "node src/database/migrate.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
