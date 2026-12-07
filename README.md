@@ -49,6 +49,7 @@ agent-identity/
 │   ├── runtime.md
 │   └── slow-reading-workflow.md
 ├── library/
+│   ├── development-stack.md
 │   ├── function-first-cordis-plugin-programming.md
 │   └── react-cordis.md
 └── research/
@@ -92,6 +93,8 @@ The canonical, human-authored [Core v1.0.3](core/CORE.md) defines the universal 
 `.agents/skills/project-team/SKILL.md` coordinates an evolving team of persistent ChatGPT Project conversations, using project artifacts and GitHub rather than a custom team runtime.
 
 The broader skill-design rationale lives in [design-rationale.md](.agents/skills/skill-authoring/references/design-rationale.md), with comparative research and dogfooding evidence in [research-history.md](.agents/skills/skill-authoring/references/research-history.md).
+
+The [Development Stack reference](library/development-stack.md) records the owner's preferred Web stack and boundaries for reusing mature libraries without rebuilding their generic mechanisms.
 
 The [React + Cordis Web guide](library/react-cordis.md) distills the plugin/runtime/UI integration pattern as an on-demand reference.
 
