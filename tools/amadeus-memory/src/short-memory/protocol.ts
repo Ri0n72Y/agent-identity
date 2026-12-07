@@ -7,7 +7,7 @@ export const entrySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task'), id: taskId }).strict(),
 ]);
 export const shortIndexSchema = z.object({
-  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1),
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   throughTurnId: turnIdSchema.nullable(),
   entries: z.array(entrySchema).max(200).refine(entries =>
     new Set(entries.map(e => e.type + ':' + e.id)).size === entries.length, 'Duplicate Short Memory reference.'),
@@ -21,7 +21,7 @@ export const listTasksSchema = z.object({
   limit: z.number().int().min(1).max(20).default(10),
 }).strict();
 const label = (max: number) => z.string().min(1).max(max).refine(s => s.trim() === s && !/[\x00-\x1f\x7f]/.test(s));
-const date = z.iso.datetime({ offset: true }).transform(s => new Date(s).toISOString());
+const date = z.iso.datetime({ offset: true }).refine(s => Number.isFinite(Date.parse(s))).transform(s => new Date(s).toISOString());
 export const listTurnsSchema = z.object({
   sessionId: label(120).optional(), source: label(64).optional(), project: label(256).optional(),
   from: date.optional(), to: date.optional(), beforeTurnId: turnIdSchema.optional(),

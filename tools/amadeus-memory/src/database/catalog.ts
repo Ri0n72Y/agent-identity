@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { FileError } from '../filesystem/types.ts';
 import type { Database } from './surreal.ts';
 import { decodeTurn, orderKey, turnFields, taskFields } from './memory.ts';

@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { Hono } from 'hono';
 import { basicAuth } from 'hono/basic-auth';
+import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '@hono/zod-validator';
 import { FileError } from '../filesystem/types.ts';
-import { debug } from '../debug.ts';
+import { debug, getDebugLogs } from '../debug.ts';
 import { getSchema } from '../tsp/protocol.ts';
 import { getTaskSummarySchema } from '../task-summary/protocol.ts';
 import { listTurnsSchema, listTasksSchema, getShortMemorySchema } from '../short-memory/protocol.ts';
@@ -14,7 +15,6 @@ import type { ShortMemoryService } from '../short-memory/service.ts';
 import type { Catalog } from '../database/catalog.ts';
 
 type MemoryPanel = { tsp: TspService; tasks: TaskSummaryService; short: ShortMemoryService; catalog: Catalog; password: string };
-import { getDebugLogs } from '../debug.ts';
 
 // This app has its own loopback listener. Never mount it in the tunneled API app.
 export async function createAdminApp(port: number, memory?: MemoryPanel) {
@@ -45,7 +45,7 @@ export async function createAdminApp(port: number, memory?: MemoryPanel) {
   app.onError((error, c) => {
     if (error instanceof FileError) return c.json({ error: error.message }, error.status);
     // Basic auth throws an HTTPException; preserve the browser challenge.
-    if ('getResponse' in error && typeof error.getResponse === 'function') return error.getResponse();
+    if (error instanceof HTTPException) return error.getResponse();
     debug('admin.request_failed', { reason: 'Management operation failed.' });
     return c.json({ error: 'Management operation failed.' }, 500);
   });

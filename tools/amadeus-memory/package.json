@@ -10,8 +10,9 @@
     "start": "node src/start.ts",
     "check": "node src/check.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/connector.test.ts",
-    "migrate": "node src/database/migrate.ts"
+    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts",
+    "migrate": "node src/database/migrate.ts",
+    "check:short": "node src/check-short.ts --disposable"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

@@ -43,6 +43,7 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
           throw new FileError(409, 'Cursor must identify a turn in the next pending batch.');
       }
       await catalog.resolve(candidate.entries);
+      if (previous.revision >= Number.MAX_SAFE_INTEGER) throw new FileError(409, 'Short Memory revision exhausted.');
       const updated: ShortIndex = { ...candidate, revision: previous.revision + 1 };
       await db.query('UPSERT short_memory:current CONTENT $data RETURN NONE;', { data: updated });
       debug('short.write.complete', { revision: updated.revision, entries: updated.entries.length });

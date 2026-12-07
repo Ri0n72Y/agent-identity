@@ -62,7 +62,8 @@
       body.replaceChildren(el('div',id,'record-id'));
       if (type === 'tsp') body.append(el('div',origin(result),'meta'),el('div','Session: '+result.sessionId,'meta'));
       body.append(el('pre',result.summary),btn('复制 JSON',async e=>{
-        try { await navigator.clipboard.writeText(JSON.stringify(result,null,2)); e.currentTarget.textContent='已复制'; }
+        const button = e.currentTarget;
+        try { await navigator.clipboard.writeText(JSON.stringify(result,null,2)); button.textContent='已复制'; }
         catch { report('复制失败，请手动选择文本。',true); }
       }));
       if(type==='task') {
