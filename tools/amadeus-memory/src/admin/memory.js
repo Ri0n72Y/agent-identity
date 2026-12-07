@@ -41,7 +41,7 @@
   function taskCard(record) {
     const card = el('article', undefined, 'record'), head = el('div', undefined, 'record-head');
     head.append(el('span',record.taskId,'record-id'),btn('查看来源',()=>showDetail('task',record.taskId)));
-    card.append(head,el('div',record.sources.length+' 条来源 TSP'+(record.needsRefresh?' · 需要核对':'') ,'meta'),el('div',record.summary,'summary preview'));
+    card.append(head,el('div',record.summarized.length+' 已摘要 · '+record.new.length+' 待摘要' ,'meta'),el('div',record.summary??'尚未生成摘要','summary preview'));
     return card;
   }
   function section(title, subtitle) {
@@ -55,20 +55,22 @@
     $('detail-body').replaceChildren(el('p','读取中…','muted'));
     if (!detail.open) detail.showModal();
     try {
-      const result = type === 'tsp' ? (await call('tsp/get',{turnId:id})).records[0] : await call('task/get',{taskId:id});
+      const result = type === 'tsp' ? (await call('tsp/get',{turnId:id})).records[0] : await call('task/get',{taskId:id,view:'index'});
       if (seq !== detailRequest || !detail.open) return;
       if (!result) throw new Error('记录不存在');
       const body = $('detail-body');
       body.replaceChildren(el('div',id,'record-id'));
       if (type === 'tsp') body.append(el('div',origin(result),'meta'),el('div','Session: '+result.sessionId,'meta'));
-      body.append(el('pre',result.summary),btn('复制 JSON',async e=>{
+      body.append(el('pre',result.summary??'尚未生成摘要'),btn('复制 JSON',async e=>{
         const button = e.currentTarget;
         try { await navigator.clipboard.writeText(JSON.stringify(result,null,2)); button.textContent='已复制'; }
         catch { report('复制失败，请手动选择文本。',true); }
       }));
       if(type==='task') {
-        body.append(el('h2','来源 TSP'));
-        result.sources.forEach(id => body.append(btn(id,()=>showDetail('tsp',id),'ref')));
+        for(const [label,ids] of [['已摘要 TSP',result.summarized],['待摘要 TSP',result.new]]) {
+          body.append(el('h2',label+' ('+ids.length+')'));
+          ids.forEach(id => body.append(btn(id,()=>showDetail('tsp',id),'ref')));
+        }
         body.append(btn('返回 Task 列表',()=>detail.close()));
       }
     } catch(e) { if(seq===detailRequest && detail.open) $('detail-body').replaceChildren(el('p','读取失败：'+e.message)); }
@@ -130,10 +132,6 @@
         if(data.entries.length) {
           section('展开来源',data.entries.length+' 个引用');
           for(const ref of data.entries)content.append(btn(ref.type+' · '+ref.id,()=>showDetail(ref.type,ref.id),'ref'));
-        }
-        if(data.needsRefreshTaskIds.length) {
-          section('需要核对的任务','来源正文已修订或历史摘要未核对');
-          for(const id of data.needsRefreshTaskIds)content.append(btn(id,()=>showDetail('task',id),'ref'));
         }
         section('待整理经历',data.pending.more?'还有更多待整理记录':'当前批次');
         data.pending.records.forEach(r=>content.append(turnCard(r)));

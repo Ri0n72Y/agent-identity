@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { organize, renderShortMemory } from '../src/short-memory/render.ts';
+import { organize, renderShortMemory, taskEntry } from '../src/short-memory/render.ts';
 import type { Origin, Resolved } from '../src/short-memory/render.ts';
 
 const a: Origin = { turnId: '4194304', project: 'Project A', timestamp: '2026-12-07T08:00:00.000Z' };
@@ -34,12 +34,17 @@ test('Overlapping task summaries stay independently visible; event time is not d
   assert.match(output,/TASK RESULT/);
   assert.match(output,/SECOND TASK/);
   assert.match(output,/Unknown event time/);
-  assert.doesNotMatch(output,/RAW C/);
-});
-
-test('A task needing review does not hide corrected raw text', () => {
-  const output = renderShortMemory([{ ...task, needsRefresh: true }, raw(b, 'CORRECTED RAW')], 'project');
-  assert.match(output, /NEEDS REVIEW/);
-  assert.match(output, /CORRECTED RAW/);
-  assert.match(output, /TASK RESULT/);
+  assert.doesNotMatch(output,/RA
+test('Uncompressed and partly compressed Tasks expand new TSP text without duplicating raw references', () => {
+  const turn = { ...b, sessionId: 's', turn: 2, source: null, summary: 'NEW EXPERIENCE' };
+  const id = task.ref.id;
+  const pending = taskEntry({ taskId: id, summary: null, summarized: [], new: [b.turnId] }, [b], [turn]);
+  const first = renderShortMemory([pending, raw(b, 'RAW DUPLICATE')], 'time');
+  assert.match(first, /NEW EXPERIENCE/);
+  assert.doesNotMatch(first, /RAW DUPLICATE/);
+  const partial = taskEntry({ taskId: id, summary: 'FIRST RESULT', summarized: [a.turnId], new: [b.turnId] }, [a,b], [turn]);
+  const second = renderShortMemory([partial, raw(a,'RAW A'),raw(b,'RAW DUPLICATE')], 'project');
+  assert.match(second, /FIRST RESULT/);
+  assert.match(second, /NEW EXPERIENCE/);
+  assert.doesNotMatch(second, /RAW A|RAW DUPLICATE/);
 });

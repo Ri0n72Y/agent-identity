@@ -6,7 +6,7 @@ import { storedRecordSchema, recordSchema, getSchema } from '../tsp/protocol.ts'
 import type { StoredTurn } from '../tsp/protocol.ts';
 import { nextTurnId } from '../tsp/identity.ts';
 import type { TspPage, TspService } from '../tsp/service.ts';
-import { taskSummarySchema, setTaskSummarySchema, getTaskSummarySchema } from '../task-summary/protocol.ts';
+import { taskSummarySchema, setTaskSummarySchema, getTaskSummarySchema, taskRefs } from '../task-summary/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 import type { TaskSummaryService } from '../task-summary/service.ts';
 
@@ -16,7 +16,16 @@ const maxPage = 4 * maxRecord;
 // External IDs and all API representations remain unchanged.
 export const orderKey = (id: string) => id.padStart(19, '0');
 export const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, orderKey';
-export const taskFields = 'taskId, summary, sources';
+export const taskFields = 'taskId, summary, summarized, `new`';
+export function* batches<T>(values: T[], size: number) {
+  for (let i = 0; i < values.length; i += size) yield values.slice(i, i + size);
+}
+export async function validateTurnRefs(db: Database, ids: string[]) {
+  for (const group of batches(ids, 100)) {
+    const rows = await db.rows('SELECT turnId FROM tsp WHERE orderKey IN $keys;', { keys: group.map(orderKey) });
+    if (rows.length !== group.length) throw new FileError(422, 'Referenced TSP does not exist.');
+  }
+}
 export function decodeTurn(value: unknown): StoredTurn {
   const { orderKey: key, ...record } = value as StoredTurn & { orderKey: string };
   const parsed = storedRecordSchema.parse(record);
@@ -82,14 +91,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
         const verb = previous ? 'UPDATE' : 'CREATE';
         const write = verb + ' type::record("tsp", $id) CONTENT $data RETURN NONE;';
         const vars = { id: turnId, data: { ...record, orderKey: orderKey(turnId) } };
-        if (previous && previous.summary !== record.summary) {
-          // Invalidate derived summaries atomically with the factual correction.
-          // Metadata-only corrections are read live and do not need recompression.
-          await db.query('BEGIN; ' + write +
-            ' UPDATE task_summary SET needsRefresh = true WHERE sources CONTAINS $id RETURN NONE; COMMIT;', vars);
-        } else {
-          await db.query(write, vars);
-        }
+        await db.query(write, vars);
         log('tsp.write.complete', { turnId, bytes });
         return turnId;
       });
@@ -138,10 +140,9 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       const record: TaskSummary = { ...parsed.data, taskId };
       const bytes = checkSize(record);
       return serialize(async () => {
-        const sources = await db.rows('SELECT turnId FROM tsp WHERE orderKey IN $keys;', { keys: record.sources.map(orderKey) });
-        if (sources.length !== record.sources.length) throw new FileError(422, 'Referenced TSP does not exist.');
-        await db.query('UPSERT type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: taskId, data: { ...record, needsRefresh: false } });
-        log('task.write.complete', { taskId, bytes, sources: record.sources.length });
+        await validateTurnRefs(db, taskRefs(record));
+        await db.query('UPSERT type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: taskId, data: record });
+        log('task.write.complete', { taskId, bytes, summarized: record.summarized.length, new: record.new.length });
         return taskId;
       });
     },
@@ -149,11 +150,28 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       const parsed = getTaskSummarySchema.safeParse(input);
       if (!parsed.success) throw new FileError(400, 'Invalid Task Summary arguments.');
       const taskId = parsed.data.taskId.toLowerCase();
-      const rows = await db.rows('SELECT ' + taskFields + ' FROM type::record("task_summary", $id);', { id: taskId });
-      if (!rows.length) throw new FileError(404, 'Task Summary does not exist.');
-      const record = taskSummarySchema.parse(rows[0]);
-      log('task.read.complete', { taskId, sources: record.sources.length });
-      return record;
+      return serialize(async () => {
+        const rows = await db.rows('SELECT ' + taskFields + ' FROM type::record("task_summary", $id);', { id: taskId });
+        if (!rows.length) throw new FileError(404, 'Task does not exist.');
+        const record = taskSummarySchema.parse(rows[0]);
+        log('task.read.complete', { taskId, summarized: record.summarized.length, new: record.new.length });
+        if (parsed.data.view === 'index') return record;
+        const turns = new Map<string, StoredTurn>();
+        let bytes = 0;
+        for (const ids of batches(record.new, 10)) {
+          for (const row of await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
+            const turn = decodeTurn(row);
+            bytes += Buffer.byteLength(JSON.stringify(turn));
+            if (bytes > maxPage) throw new FileError(413, 'Expanded Task exceeds 4 MiB; use index view.');
+            turns.set(turn.turnId, turn);
+          }
+        }
+        return { ...record, newRecords: record.new.map(id => {
+          const turn = turns.get(id);
+          if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
+          return turn;
+        }) };
+      });
     },
   };
   return { tsp, tasks, serialize };
@@ -175,14 +193,13 @@ export async function importTurn(db: Database, record: StoredTurn): Promise<bool
 }
 export async function importTask(db: Database, record: TaskSummary): Promise<boolean> {
   checkSize(record);
-  const sources = await db.rows('SELECT turnId FROM tsp WHERE orderKey IN $keys;', { keys: record.sources.map(orderKey) });
-  if (sources.length !== record.sources.length) throw new Error('Missing imported Task source.');
+  await validateTurnRefs(db, taskRefs(record));
   const rows = await db.rows('SELECT ' + taskFields + ' FROM type::record("task_summary", $id);', { id: record.taskId });
   if (rows.length) {
     if (JSON.stringify(taskSummarySchema.parse(rows[0])) !== JSON.stringify(taskSummarySchema.parse(record)))
       throw new Error('Conflicting Task Summary in destination.');
     return false;
   }
-  await db.query('CREATE type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: record.taskId, data: { ...record, needsRefresh: true } });
+  await db.query('CREATE type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: record.taskId, data: record });
   return true;
 }

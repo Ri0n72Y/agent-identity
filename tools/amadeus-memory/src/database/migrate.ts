@@ -4,7 +4,7 @@ import { loadSecrets, readDatabaseConfig } from '../config.ts';
 import { createDatabase, initializeDatabase } from './surreal.ts';
 import { importTurn, importTask } from './memory.ts';
 import { storedRecordSchema } from '../tsp/protocol.ts';
-import { taskSummarySchema } from '../task-summary/protocol.ts';
+import { convertLegacyTask, taskRefs } from '../task-summary/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 
@@ -47,8 +47,8 @@ async function run() {
   }
   for (const file of await entries(join(root, 'task-summary'), true)) {
     if (!file.isFile()) throw new Error('Unexpected Task Summary file.');
-    const r = taskSummarySchema.parse(await json(join(root, 'task-summary', file.name)));
-    if (r.taskId.toLowerCase() !== r.taskId || r.taskId + '.json' !== file.name || r.sources.some(id => !ids.has(id)))
+    const r = convertLegacyTask(await json(join(root, 'task-summary', file.name)));
+    if (r.taskId.toLowerCase() !== r.taskId || r.taskId + '.json' !== file.name || taskRefs(r).some(id => !ids.has(id)))
       throw new Error('Invalid Task identity or missing source.');
     tasks.push(r);
   }

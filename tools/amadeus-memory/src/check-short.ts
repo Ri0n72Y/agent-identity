@@ -14,7 +14,7 @@ async function call(path: string, args: object, status = 200) {
   return response.data;
 }
 const empty = await call('/short-memory/get', { view: 'index' });
-assert.deepEqual(empty, { revision: 0, throughTurnId: null, entries: [], pending: { records: [], more: false }, needsRefreshTaskIds: [] },
+assert.deepEqual(empty, { revision: 0, throughTurnId: null, entries: [], pending: { records: [], more: false } },
   'Refusing to change a nonempty database.');
 assert.deepEqual((await call('/task-summary/list', {})).records, []);
 assert.equal((await call('/prompt/get', { name: 'short_memory' })).name, 'short_memory');
@@ -22,7 +22,13 @@ const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', pr
 const a = (await call('/tsp/write', first)).turnId;
 const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', project: 'Test B', timestamp: '2026-12-07T09:00:00Z' })).turnId;
 const c = (await call('/tsp/write', { sessionId: first.sessionId, turn: 3, summary: 'THIRD RAW' })).turnId;
-const taskId = (await call('/task-summary/set', { summary: 'TASK RESULT', sources: [a,b] })).taskId;
+const taskId = (await call('/task-summary/set', { summary: null, summarized: [], new: [a] })).taskId;
+assert.deepEqual((await call('/task-summary/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a]);
+await call('/task-summary/set',{taskId,summary:'TASK RESULT',summarized:[a],new:[b]});
+const partial = await call('/task-summary/get',{taskId});
+assert.equal(partial.summary,'TASK RESULT');
+assert.deepEqual(partial.newRecords.map((r: {turnId:string})=>r.turnId),[b]);
+await call('/task-summary/set',{taskId,summary:'TASK RESULT',summarized:[a,b],new:[b]},400);
 const pending = await call('/short-memory/get', { view: 'index', pendingLimit: 2 });
 assert.deepEqual(pending.pending.records.map((r: { turnId: string }) => r.turnId), [a,b]);
 assert.equal(pending.pending.more,true);
@@ -34,30 +40,28 @@ assert.equal(current.revision,1);
 assert.match(current.document,/TASK RESULT/);
 assert.match(current.document,/Test A.*Test B/);
 assert.match(current.document,/THIRD RAW/);
-assert.doesNotMatch(current.document,/SECOND RAW/);
+assert.match(current.document,/SECOND RAW/);
+assert.equal(current.document.split('SECOND RAW').length,2);
 assert.deepEqual(current.pending.records.map((r: { turnId: string })=>r.turnId),[c]);
 await call('/short-memory/set',initial,409);
 await call('/short-memory/set',{...initial,revision:1,throughTurnId:a},409);
 await call('/short-memory/set',{...initial,revision:1,entries:[{type:'task',id:'00000000-0000-4000-8000-000000000001'}]},422);
-// A metadata-only correction is live and does not invalidate a semantic summary.
-await call('/tsp/write',{...first,turn:2,summary:'SECOND RAW',project:'Test B',timestamp:'2026-12-07T10:00:00Z'});
-assert.match((await call('/short-memory/get',{view:'time'})).document,/2026-12-07T10:00:00\.000Z/);
-assert.deepEqual((await call('/short-memory/get',{view:'index'})).needsRefreshTaskIds,[]);
-// A factual correction preserves the Turn ID but makes dependent summaries discoverable.
-assert.equal((await call('/tsp/write',{...first,turn:2,summary:'SECOND REVISED',project:'Test B'})).turnId,b);
-const stale = await call('/short-memory/get',{view:'project'});
-assert.deepEqual(stale.needsRefreshTaskIds,[taskId]);
-assert.match(stale.document,/NEEDS REVIEW/);
-assert.match(stale.document,/SECOND REVISED/);
-assert.deepEqual((await call('/task-summary/list',{needsRefreshOnly:true})).records.map((r: {taskId:string})=>r.taskId),[taskId]);
-await call('/task-summary/set',{taskId,summary:'SPLIT TASK',sources:[a]});
-assert.deepEqual((await call('/short-memory/get',{view:'index'})).needsRefreshTaskIds,[]);
-assert.deepEqual((await call('/task-summary/list',{needsRefreshOnly:true})).records,[]);
+// New experiences are read live; compression remains an explicit write.
+assert.equal((await call('/tsp/write',{...first,turn:2,summary:'SECOND REVISED',project:'Test B',timestamp:'2026-12-07T10:00:00Z'})).turnId,b);
+const pendingTask = await call('/task-summary/get',{taskId});
+assert.equal(pendingTask.summary,'TASK RESULT');
+assert.equal(pendingTask.newRecords[0].summary,'SECOND REVISED');
+assert.match((await call('/short-memory/get',{view:'time'})).document,/SECOND REVISED/);
+await call('/task-summary/set',{taskId,summary:'COMPRESSED BOTH',summarized:[a,b],new:[]});
+const compressed = await call('/short-memory/get',{view:'project'});
+assert.match(compressed.document,/COMPRESSED BOTH/);
+assert.doesNotMatch(compressed.document,/SECOND REVISED/);
+await call('/task-summary/set',{taskId,summary:'SPLIT TASK',summarized:[a],new:[]});
 const split = await call('/short-memory/get',{view:'time'});
 assert.match(split.document,/SPLIT TASK/);
 assert.match(split.document,/SECOND REVISED/);
-assert.doesNotMatch(split.document,/TASK RESULT/);
-const secondTask = (await call('/task-summary/set',{summary:'NEW TASK',sources:[b]})).taskId;
+assert.doesNotMatch(split.document,/COMPRESSED BOTH/);
+const secondTask = (await call('/task-summary/set',{summary:'NEW TASK',summarized:[b],new:[]})).taskId;
 assert.deepEqual(await call('/short-memory/set',{revision:1,throughTurnId:c,entries:[{type:'task',id:secondTask},{type:'tsp',id:c}]}),{ok:true,revision:2});
 const rolled = await call('/short-memory/get',{view:'project'});
 assert.match(rolled.document,/NEW TASK/);

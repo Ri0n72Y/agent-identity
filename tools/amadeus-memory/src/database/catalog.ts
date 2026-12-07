@@ -1,7 +1,7 @@
 import { FileError } from '../filesystem/types.ts';
 import type { Database } from './surreal.ts';
-import { decodeTurn, orderKey, turnFields, taskFields } from './memory.ts';
-import { taskSummarySchema } from '../task-summary/protocol.ts';
+import { decodeTurn, orderKey, turnFields, taskFields, batches, validateTurnRefs } from './memory.ts';
+import { taskSummarySchema, taskRefs } from '../task-summary/protocol.ts';
 import { storedRecordSchema } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
@@ -20,9 +20,6 @@ function bounded<T>(rows: T[], limit: number) {
     records.push(row); bytes += size;
   }
   return { records, more: records.length < rows.length };
-}
-function* batches<T>(values: T[], size: number) {
-  for (let i = 0; i < values.length; i += size) yield values.slice(i, i + size);
 }
 const originSchema = storedRecordSchema.pick({ turnId: true, project: true, timestamp: true });
 
@@ -48,24 +45,19 @@ export function createCatalog(db: Database) {
     const parsed = listTasksSchema.safeParse(input);
     if (!parsed.success) throw new FileError(400, 'Invalid Task list arguments.');
     const q = parsed.data;
-    const conditions: string[] = [];
-    if (q.afterTaskId) conditions.push('taskId > $cursorAfter');
-    if (q.needsRefreshOnly) conditions.push('(needsRefresh = true OR needsRefresh = NONE OR needsRefresh = NULL)');
-    const rows = await db.rows('SELECT ' + taskFields + ', needsRefresh FROM task_summary' +
-      (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY taskId ASC LIMIT $count;',
+    const rows = await db.rows('SELECT ' + taskFields + ' FROM task_summary' +
+      (q.afterTaskId ? ' WHERE taskId > $cursorAfter' : '') + ' ORDER BY taskId ASC LIMIT $count;',
       { ...(q.afterTaskId ? { cursorAfter: q.afterTaskId } : {}), count: q.limit + 1 });
-    const { records, more } = bounded(rows.map(row => {
-      const { needsRefresh, ...task } = row as TaskSummary & { needsRefresh?: unknown };
-      return { ...taskSummarySchema.parse(task), needsRefresh: needsRefresh !== false };
-    }), q.limit);
+    const { records, more } = bounded(rows.map(row => taskSummarySchema.parse(row)), q.limit);
     return { records, nextAfterTaskId: more ? records.at(-1)!.taskId : null };
   }
-  async function tasksNeedingRefresh(refs: MemoryRef[]): Promise<string[]> {
+  async function validateRefs(refs: MemoryRef[]) {
+    await validateTurnRefs(db, refs.filter(r => r.type === 'tsp').map(r => r.id));
     const ids = refs.filter(r => r.type === 'task').map(r => r.id);
-    if (!ids.length) return [];
-    const rows = await db.rows('SELECT taskId, needsRefresh FROM task_summary WHERE taskId IN $ids;', { ids });
-    return rows.filter(row => (row as { needsRefresh?: unknown }).needsRefresh !== false)
-      .map(row => (row as { taskId: string }).taskId).sort();
+    for (const group of batches(ids, 100)) {
+      const rows = await db.rows('SELECT taskId FROM task_summary WHERE taskId IN $ids;', { ids: group });
+      if (rows.length !== group.length) throw new FileError(422, 'Referenced Task does not exist.');
+    }
   }
   async function pending(after: string | null, limit: number) {
     const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' + (after ? ' WHERE orderKey > $cursorAfter' : '') +
@@ -73,7 +65,7 @@ export function createCatalog(db: Database) {
     const { records, more } = bounded(rows.map(decodeTurn), limit);
     return { records, more };
   }
-  async function resolve(refs: MemoryRef[], refreshIds: string[] = []): Promise<Resolved[]> {
+  async function resolve(refs: MemoryRef[]): Promise<Resolved[]> {
     const turns = new Map<string, StoredTurn>();
     const tasks = new Map<string, TaskSummary>();
     let bytes = 0;
@@ -81,18 +73,23 @@ export function createCatalog(db: Database) {
       bytes += Buffer.byteLength(summary);
       if (bytes > maxBytes) throw new FileError(413, 'Short Memory text exceeds 4 MiB; read index view and reduce references.');
     }
-    for (const ids of batches(refs.filter(r => r.type === 'tsp').map(r => r.id), 10)) {
+    for (const ids of batches(refs.filter(r => r.type === 'task').map(r => r.id), 10)) {
+      for (const row of await db.rows('SELECT ' + taskFields + ' FROM task_summary WHERE taskId IN $ids;', { ids })) {
+        const task = taskSummarySchema.parse(row);
+        if (task.summary !== null) account(task.summary);
+        tasks.set(task.taskId, task);
+      }
+    }
+    // Expand only unsummarized text, plus explicitly selected raw turns.
+    const rawIds = [...new Set([...refs.filter(r => r.type === 'tsp').map(r => r.id),
+      ...[...tasks.values()].flatMap(task => task.new)])];
+    for (const ids of batches(rawIds, 10)) {
       for (const row of await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
         const turn = decodeTurn(row); account(turn.summary); turns.set(turn.turnId, turn);
       }
     }
-    for (const ids of batches(refs.filter(r => r.type === 'task').map(r => r.id), 10)) {
-      for (const row of await db.rows('SELECT ' + taskFields + ' FROM task_summary WHERE taskId IN $ids;', { ids })) {
-        const task = taskSummarySchema.parse(row); account(task.summary); tasks.set(task.taskId, task);
-      }
-    }
     const origins = new Map<string, Origin>();
-    for (const ids of batches([...new Set([...tasks.values()].flatMap(t => t.sources))], 100)) {
+    for (const ids of batches([...new Set([...tasks.values()].flatMap(taskRefs))], 100)) {
       for (const row of await db.rows('SELECT turnId, project, timestamp FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
         const origin = originSchema.parse(row); origins.set(origin.turnId, origin);
       }
@@ -105,13 +102,17 @@ export function createCatalog(db: Database) {
       }
       const task = tasks.get(ref.id);
       if (!task) throw new FileError(422, 'Referenced Task does not exist.');
-      return taskEntry(task, task.sources.map(id => {
+      return taskEntry(task, taskRefs(task).map(id => {
         const origin = origins.get(id);
         if (!origin) throw new FileError(422, 'Referenced Task source does not exist.');
         return origin;
-      }), refreshIds.includes(task.taskId));
+      }), task.new.map(id => {
+        const turn = turns.get(id);
+        if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
+        return turn;
+      }));
     });
   }
-  return { listTurns, listTasks, pending, resolve, tasksNeedingRefresh };
+  return { listTurns, listTasks, pending, resolve, validateRefs };
 }
 export type Catalog = ReturnType<typeof createCatalog>;

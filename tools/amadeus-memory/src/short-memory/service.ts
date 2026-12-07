@@ -21,12 +21,11 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
     return serialize(async () => {
       const index = await readIndex();
       const pending = await catalog.pending(index.throughTurnId, pendingLimit);
-      const needsRefreshTaskIds = await catalog.tasksNeedingRefresh(index.entries);
-      if (view === 'index') return { ...index, pending, needsRefreshTaskIds };
-      const document = renderShortMemory(await catalog.resolve(index.entries, needsRefreshTaskIds), view);
+      if (view === 'index') return { ...index, pending };
+      const document = renderShortMemory(await catalog.resolve(index.entries), view);
       if (Buffer.byteLength(document) > 4 * 1024 * 1024)
         throw new FileError(413, 'Short Memory document exceeds 4 MiB; read index view and reduce references.');
-      return { ...index, document, pending, needsRefreshTaskIds };
+      return { ...index, document, pending };
     });
   }
   async function set(input: ShortIndex) {
@@ -43,7 +42,7 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
         if (!candidate.throughTurnId || !next.records.some(r => r.turnId === candidate.throughTurnId))
           throw new FileError(409, 'Cursor must identify a turn in the next pending batch.');
       }
-      await catalog.resolve(candidate.entries);
+      await catalog.validateRefs(candidate.entries);
       if (previous.revision >= Number.MAX_SAFE_INTEGER) throw new FileError(409, 'Short Memory revision exhausted.');
       const updated: ShortIndex = { ...candidate, revision: previous.revision + 1 };
       await db.query('UPSERT short_memory:current CONTENT $data RETURN NONE;', { data: updated });

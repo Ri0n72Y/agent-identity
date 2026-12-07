@@ -3,12 +3,12 @@ import type { StoredTurn } from '../tsp/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 
 export type Origin = Pick<StoredTurn, 'turnId' | 'project' | 'timestamp'>;
-export type Resolved = { ref: MemoryRef; summary: string; origins: Origin[]; needsRefresh?: boolean };
+export type Resolved = { ref: MemoryRef; summary: string; origins: Origin[] };
 
 // Pure, deterministic view: overlap between tasks is allowed; a raw turn already
 // represented by a selected task is not repeated. Its index reference remains intact.
 export function organize(entries: Resolved[]) {
-  const covered = new Set(entries.filter(e => e.ref.type === 'task' && !e.needsRefresh).flatMap(e => e.origins.map(o => o.turnId)));
+  const covered = new Set(entries.filter(e => e.ref.type === 'task').flatMap(e => e.origins.map(o => o.turnId)));
   return entries.filter(e => e.ref.type !== 'tsp' || !covered.has(e.ref.id)).map(e => {
     const projects = [...new Set(e.origins.map(o => o.project).filter((p): p is string => p !== null))].sort();
     const unknownProject = e.origins.some(o => o.project === null);
@@ -31,7 +31,6 @@ export function renderShortMemory(entries: Resolved[], view: 'project' | 'time')
     lines.push('- ' + (item.timestamp ?? 'Unknown event time') +
       (item.timestamp && item.unknownTime ? ' (some source times unknown)' : '') +
       ' · ' + item.ref.type + ' ' + item.ref.id + source +
-      (item.needsRefresh ? ' · NEEDS REVIEW (source text changed or legacy summary unverified)' : '') +
       (view === 'time' ? ' · ' + projectLabel(item) : ''));
     for (const line of item.summary.split(/\r?\n/)) lines.push('  > ' + line);
     lines.push('');
@@ -56,6 +55,12 @@ export function renderShortMemory(entries: Resolved[], view: 'project' | 'time')
 export function turnEntry(turn: StoredTurn): Resolved {
   return { ref: { type: 'tsp', id: turn.turnId }, summary: turn.summary, origins: [turn] };
 }
-export function taskEntry(task: TaskSummary, origins: Origin[], needsRefresh = false): Resolved {
-  return { ref: { type: 'task', id: task.taskId }, summary: task.summary, origins, needsRefresh };
+export function taskEntry(task: TaskSummary, origins: Origin[], newRecords: StoredTurn[]): Resolved {
+  const lines: string[] = [];
+  if (task.summary !== null) lines.push('Summary (' + task.summarized.length + ' summarized TSP):', task.summary);
+  if (newRecords.length) {
+    lines.push('New experiences (' + newRecords.length + ' unsummarized TSP):');
+    for (const turn of newRecords) lines.push('- TSP ' + turn.turnId + ': ' + turn.summary);
+  }
+  return { ref: { type: 'task', id: task.taskId }, summary: lines.join('\n'), origins };
 }

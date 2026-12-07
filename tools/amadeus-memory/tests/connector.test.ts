@@ -216,7 +216,7 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   const aId = (await call('/tsp/write', a)).turnId;
   const bId = (await call('/tsp/write', b)).turnId;
   const sources = [aId, bId];
-  const input = { summary: 'I completed the task.', sources };
+  const input = { summary: 'I completed the task.', summarized: sources, new: [] };
   const created = await call('/task-summary/set', input);
   assert.equal(created.ok, true);
   const taskId: string = created.taskId;
@@ -224,16 +224,16 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   const task = { taskId, ...input };
   const path = join(root, 'task-summary', taskId + '.json');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
-  assert.deepEqual(await call('/task-summary/get', { taskId }), task);
+  assert.deepEqual(await call('/task-summary/get', { taskId, view: 'index' }), task);
   const reopened = await createFileSystem(root);
-  assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId }), task);
+  assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId, view: 'index' }), task);
 
   const revised = { ...task, summary: 'I revised the summary.' };
   assert.equal((await call('/task-summary/set', revised)).taskId, taskId);
   const missingId = (BigInt(bId) + (1n << 22n)).toString();
-  assert.equal((await post('/task-summary/set', { ...task, sources: [missingId] })).status, 422);
-  assert.equal((await post('/task-summary/set', { ...task, sources: [aId, aId] })).status, 400);
-  assert.equal((await post('/task-summary/set', { ...task, sources: [] })).status, 400);
+  assert.equal((await post('/task-summary/set', { ...task, summarized: [missingId] })).status, 422);
+  assert.equal((await post('/task-summary/set', { ...task, summarized: [aId, aId] })).status, 400);
+  assert.equal((await post('/task-summary/set', { ...task, summarized: [] })).status, 400);
   assert.equal((await post('/task-summary/set', { ...task, status: 'done' })).status, 400);
   assert.equal((await post('/task-summary/set', task, false)).status, 401);
   assert.equal((await post('/task-summary/get', { taskId }, false)).status, 401);

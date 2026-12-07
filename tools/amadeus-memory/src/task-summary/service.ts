@@ -4,15 +4,15 @@ import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
 import type { TspService } from '../tsp/service.ts';
-import { getTaskSummarySchema, taskSummarySchema, setTaskSummarySchema } from './protocol.ts';
-import type { GetTaskSummary, TaskSummary, SetTaskSummary } from './protocol.ts';
+import { getTaskSummarySchema, taskSummarySchema, setTaskSummarySchema, taskRefs, convertLegacyTask } from './protocol.ts';
+import type { GetTaskSummary, TaskSummary, SetTaskSummary, TaskRead } from './protocol.ts';
 
 const directory = 'task-summary';
 const recordPath = (taskId: string) => directory + '/' + taskId.toLowerCase() + '.json';
 
 export interface TaskSummaryService {
   set(input: SetTaskSummary, log?: DebugLog): Promise<string>;
-  get(query: GetTaskSummary, log?: DebugLog): Promise<TaskSummary>;
+  get(query: GetTaskSummary, log?: DebugLog): Promise<TaskRead>;
 }
 
 export function createTaskSummaryService(fs: FileSystemService, tsp: TspService): TaskSummaryService {
@@ -25,8 +25,8 @@ export function createTaskSummaryService(fs: FileSystemService, tsp: TspService)
       const bytes = Buffer.byteLength(text, 'utf8');
       if (bytes > 1024 * 1024) throw new FileError(413, 'Task Summary exceeds 1 MiB.');
       const path = recordPath(record.taskId);
-      log('task.write.begin', { path, bytes, sources: record.sources.length });
-      for (const turnId of record.sources) {
+      log('task.write.begin', { path, bytes, sources: taskRefs(record).length });
+      for (const turnId of taskRefs(record)) {
         try {
           await tsp.get({ turnId }, log);
         } catch (error) {
@@ -39,7 +39,7 @@ export function createTaskSummaryService(fs: FileSystemService, tsp: TspService)
       }
       await fs.mkdir(directory);
       await fs.write(path, text);
-      log('task.write.complete', { path, bytes, sources: record.sources.length });
+      log('task.write.complete', { path, bytes, sources: taskRefs(record).length });
       return record.taskId;
     },
 
@@ -57,13 +57,24 @@ export function createTaskSummaryService(fs: FileSystemService, tsp: TspService)
         log('task.read.invalid', { path, reason: 'Invalid persisted JSON.' });
         throw new Error('Invalid persisted Task Summary JSON.');
       }
-      const record = taskSummarySchema.safeParse(value);
-      if (!record.success || record.data.taskId !== taskId) {
+      const parsed = taskSummarySchema.safeParse(value);
+      const record = parsed.success ? parsed.data : convertLegacyTask(value);
+      if (record.taskId !== taskId) {
         log('task.read.invalid', { path, reason: 'Persisted identity or schema mismatch.' });
         throw new Error('Persisted Task Summary identity or schema mismatch.');
       }
-      log('task.read.complete', { path, bytes: Buffer.byteLength(text, 'utf8'), sources: record.data.sources.length });
-      return record.data;
+      log('task.read.complete', { path, bytes: Buffer.byteLength(text, 'utf8'), sources: taskRefs(record).length });
+      if (query.data.view === 'index') return record;
+      const newRecords = [];
+      let bytes = 0;
+      for (const turnId of record.new) {
+        const turn = (await tsp.get({ turnId }, log)).records[0];
+        if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
+        bytes += Buffer.byteLength(JSON.stringify(turn));
+        if (bytes > 4 * 1024 * 1024) throw new FileError(413, 'Expanded Task exceeds 4 MiB; use index view.');
+        newRecords.push(turn);
+      }
+      return { ...record, newRecords };
     },
   };
 }
