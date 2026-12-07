@@ -2,7 +2,7 @@
 
 Amadeus Memory is a harness-independent memory and continuity service in development. A private ChatGPT Sites MCP plugin calls its local HTTP service via Cloudflare Tunnel, with bearer authentication and optional Cloudflare Access. The service uses Hono, Zod, native Node filesystem and Axios for acceptance checks. The filesystem service is injected into the HTTP application; the configured storage directory is independent of the application code.
 
-No local MCP SDK, mcpo, Python, Git writes or Docker configuration. A separate local-only read-only diagnostics UI is included. Start with disposable data only. Ordinary Chat has successfully invoked the Sites probe and reached the local /health endpoint over the tunnel (HTTP 200). TSP write/get contracts are implemented against the three-field record in dsh-tsp PR #29. Generic file HTTP routes have been removed; filesystem operations are internal. Other memory contracts remain undefined. TSP disk round-trip and runtime checks remain acceptance gates.
+No local MCP SDK, mcpo, Python, Git writes or Docker configuration. A separate local-only read-only diagnostics UI is included. Start with disposable data only. Ordinary Chat has successfully invoked the Sites probe and reached the local /health endpoint over the tunnel (HTTP 200). TSP write/get contracts are implemented against the three-field record in dsh-tsp PR #29. Generic file HTTP routes have been removed; filesystem operations are internal. The local TSP extension adds independent Turn IDs; Task Summary v0.1 is experimental. Other memory contracts remain undefined. Runtime checks remain acceptance gates.
 
 ## Rename migration (from tools/local-connector)
 
@@ -70,11 +70,12 @@ All endpoints require Authorization: Bearer LOCAL_API_KEY. JSON requests and res
 | Method and route | Arguments | Success |
 | --- | --- | --- |
 | GET /health | none | {ok:true} |
-| POST /tsp/write | sessionId,turn,summary | {ok:true} |
+| POST /tsp/write | sessionId,turn,summary | {ok:true,turnId:string} |
+| POST /tsp/get | turnId | {records:[record],nextBeforeTurn:null} |
 | POST /tsp/get | sessionId,turn | {records:[record],nextBeforeTurn:null} |
 | POST /tsp/get | sessionId, optional beforeTurn, optional limit | {records:[record,...],nextBeforeTurn:number or null} |
 
-A TSP record has exactly three fields, matching [DSH TSP PR #29](https://github.com/Ri0n72Y/agent-identity/pull/29):
+The TSP write input preserves three fields, matching [DSH TSP PR #29](https://github.com/Ri0n72Y/agent-identity/pull/29):
 
 ```json
 {"sessionId":"example-session","turn":7,"summary":"我根据用户的请求完成了……"}
@@ -82,11 +83,34 @@ A TSP record has exactly three fields, matching [DSH TSP PR #29](https://github.
 
 The caller supplies a stable, globally unique Session ID (use the real Harness ID if available) and positive safe-integer turn number. A normal Chat tool does not automatically receive those identifiers; use an explicit, stable caller-supplied ID and turn number if the platform does not expose them. Never fabricate a native Session identity or pretend a manually assigned turn is the native sequence. A summary describes one completed turn in first person: user request, actual tools and results, failed attempts and concise causes, and the final response or deliverable. Earlier turns are context, not part of the selected turn. No server-side model call or automatic triggering.
 
-Write creates or replaces exactly that Session/turn. Records are pretty-printed JSON with newline under FS_ROOT/tsp/turn-summary/<UTF-8-hex-session-id>/<turn>.json, compatible with the DSH record layout (different configured root). No index, extra record fields or automatic retry. A single record is limited to 1 MiB serialized JSON; Session IDs must be nonblank, well-formed Unicode and at most 120 UTF-8 bytes. These are local transport/storage constraints, not new TSP fields.
+Write creates or replaces exactly that Session/turn. The local stored/read record adds turnId, an independent decimal-string Snowflake allocated by the service. Replacement preserves it. Records remain under FS_ROOT/tsp/turn-summary/<UTF-8-hex-session-id>/<turn>.json; the DSH plugin protocol itself is unchanged. No automatic retry. A single record is limited to 1 MiB serialized JSON; Session IDs must be nonblank, well-formed Unicode and at most 120 UTF-8 bytes. These are local transport/storage constraints, not new TSP fields.
 
-Get with turn returns that record or HTTP 404. Without turn, returns the most recent up to limit (default 10, max 20), ordered oldest to newest, with a roughly 4 MiB record payload budget. For an older page pass nextBeforeTurn as beforeTurn (exclusive); null means no more older records. Missing sessions return an empty page. The existing filesystem listing is bounded at 1000 entries; larger directories return HTTP 409 for page queries rather than silently returning an incorrect latest page. Exact reads remain available. Malformed or mismatched persisted records fail rather than being silently skipped.
+Get with turnId alone or sessionId plus turn returns that record or HTTP 404. Without turn, returns the most recent up to limit (default 10, max 20), ordered oldest to newest, with a roughly 4 MiB record payload budget. For an older page pass nextBeforeTurn as beforeTurn (exclusive); null means no more older records. Missing sessions return an empty page. The existing filesystem listing is bounded at 1000 entries; larger directories return HTTP 409 for page queries rather than silently returning an incorrect latest page. Exact reads remain available. Malformed or mismatched persisted records fail rather than being silently skipped.
 
 A bearer key grants access to all configured TSP sessions; Session ID is not an authorization boundary. Use disposable data only until real identity/project isolation is designed. No generic file or arbitrary path HTTP routes.
+
+## Turn identity and legacy migration
+
+Local Turn IDs are Snowflake-style decimal strings (41-bit timestamp since 2020-01-01 UTC, 10 worker bits fixed to zero, 12 sequence bits). Use strings across JSON/MCP, never JS numbers. IDs are independent of session and turn number, and remain stable on re-summary. A single service process owns the storage root; do not run another writer on the same root. This is not a distributed Snowflake service.
+
+Startup scans the existing TSP files, checks stored identities and duplicate IDs, reconstructs an in-memory ID index and its high-water mark, then assigns IDs to old three-field records using atomic per-file replacement. Existing Session/turn paths and original fields are unchanged. Stop the old process and back up FS_ROOT before upgrading. Interrupted migration resumes on next start without reassigning IDs already written. A truncated startup listing or malformed record fails closed; this file-based experiment uses the existing 1000-entry listing bound. Records must not be edited externally while the service runs. Snowflake time represents allocation/migration time, NOT historical event time. Rollback and sequence exhaustion advance logical time; restart uses the highest persisted ID. No new on-disk counter or secondary index.
+
+## Task Summary API (experimental v0.1)
+
+The Agent compresses selected completed TSPs into approximately one turn-summary of what I completed, how and the deliverable, preserving unresolved items that matter to recovery. The service only stores and retrieves the result.
+
+```json
+{"summary":"我完成了任务……","sources":["925000000000000000","925000004194304000"]}
+```
+
+Source IDs above are illustrative; supply existing Turn IDs from get_tsp. Sources are 1–100 unique decimal strings and may cross Sessions. Task identity is independent of Session.
+
+| Method and route | Arguments | Success |
+| --- | --- | --- |
+| POST /task-summary/write | summary, sources, optional taskId (UUIDv4) | {ok:true,taskId:string} |
+| POST /task-summary/get | taskId | {taskId,summary,sources} |
+
+Omit taskId on creation to allocate a native randomUUID; pass a stable UUID on replacement (or caller-assigned creation). No automatic retry of a creation with no ID. UUIDs are normalized to lowercase and saved in FS_ROOT/task-summary/<taskId>.json. Missing source returns 422 before modifying the task; invalid input 400; missing task 404. Get does not eagerly load source texts; use get_tsp with an individual turnId when needed. References identify records, not immutable versions: re-summarization preserves IDs and may require manually refreshing a Task Summary. No project/time metadata, search, automatic classification, or task board. The same bearer and debug boundaries apply.
 
 ## Cloudflare
 
@@ -100,7 +124,7 @@ Replace the origin with your actual hostname. The check verifies bearer authenti
 
 ## Sites
 
-Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Sites is strictly a forwarding adapter, not a memory store. Register write_tsp and get_tsp, not generic file tools. Export/preserve the existing Site probe note before retiring read_note/write_note; do not delete or silently migrate that experiment. After the local checks pass and the MCP update is published, verify correlated local debug events, actual JSON persistence, restart retrieval and failure while the origin is stopped in ordinary Chat. Other memory tools are deferred.
+Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Sites is strictly a forwarding adapter, not a memory store. Register write_tsp, get_tsp, write_task_summary and get_task_summary after updating the local service; not generic file tools. Export/preserve the existing Site probe note before retiring read_note/write_note; do not delete or silently migrate that experiment. After the local checks pass and the MCP update is published, verify correlated local debug events, actual JSON persistence, restart retrieval and failure while the origin is stopped in ordinary Chat. Other memory tools are deferred.
 
 ## Safety boundaries
 

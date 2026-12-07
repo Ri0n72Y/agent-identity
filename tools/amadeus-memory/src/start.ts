@@ -6,11 +6,13 @@ import { createAdminApp } from './admin/app.ts';
 import { createFileSystem } from './filesystem/local.ts';
 
 import { createTspService } from './tsp/service.ts';
+import { createTaskSummaryService } from './task-summary/service.ts';
 
 const config = readConfig();
 debug('service.starting', { host: config.host, port: config.port, root: config.root });
 const fs = await createFileSystem(config.root);
-const app = createApp(createTspService(fs), config.key);
+const tsp = await createTspService(fs);
+const app = createApp(tsp, createTaskSummaryService(fs, tsp), config.key);
 const admin = await createAdminApp(config.adminPort);
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, info => {
   debug('service.listening', { host: config.host, port: info.port, root: config.root });

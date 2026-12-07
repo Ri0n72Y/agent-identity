@@ -2,24 +2,26 @@ import { debug } from '../debug.ts';
 import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
-import { getSchema, recordSchema } from './protocol.ts';
-import type { GetTsp, TurnSummaryRecord } from './protocol.ts';
+import { getSchema, recordSchema, storedRecordSchema } from './protocol.ts';
+import type { GetTsp, StoredTurn, TurnSummaryRecord } from './protocol.ts';
+import { nextTurnId } from './identity.ts';
 
+const directory = 'tsp/turn-summary';
 const MAX_RECORD_BYTES = 1024 * 1024;
 const MAX_PAGE_BYTES = 4 * MAX_RECORD_BYTES;
 
 export type TspPage = {
-  records: TurnSummaryRecord[];
+  records: StoredTurn[];
   nextBeforeTurn: number | null;
 };
 
 export interface TspService {
-  write(record: TurnSummaryRecord, log?: DebugLog): Promise<void>;
+  write(record: TurnSummaryRecord, log?: DebugLog): Promise<string>;
   get(query: GetTsp, log?: DebugLog): Promise<TspPage>;
 }
 
 function sessionDirectory(sessionId: string): string {
-  return 'tsp/turn-summary/' + Buffer.from(sessionId, 'utf8').toString('hex');
+  return directory + '/' + Buffer.from(sessionId, 'utf8').toString('hex');
 }
 
 function recordPath(sessionId: string, turn: number): string {
@@ -36,49 +38,138 @@ function parseInput<T>(result: { success: true; data: T } | { success: false }):
   return result.data;
 }
 
-export function createTspService(fs: FileSystemService): TspService {
-  async function read(sessionId: string, turn: number, log: DebugLog): Promise<TurnSummaryRecord> {
+function serialize(record: StoredTurn): string {
+  const text = JSON.stringify(record, null, 2) + '\n';
+  if (Buffer.byteLength(text, 'utf8') > MAX_RECORD_BYTES) {
+    throw new FileError(413, 'TSP record exceeds 1 MiB.');
+  }
+  return text;
+}
+
+function parseStored(text: string, sessionId: string, turn: number, legacy = false): StoredTurn | TurnSummaryRecord {
+  const value: unknown = JSON.parse(text);
+  const stored = storedRecordSchema.safeParse(value);
+  const result = stored.success ? stored : legacy ? recordSchema.safeParse(value) : stored;
+  if (!result.success || result.data.sessionId !== sessionId || result.data.turn !== turn) {
+    throw new Error('Persisted TSP identity or schema mismatch.');
+  }
+  return result.data;
+}
+
+type Location = { sessionId: string; turn: number };
+
+export async function createTspService(fs: FileSystemService): Promise<TspService> {
+  // Canonical records remain in the original layout. Only the lookup map is in memory.
+  // Rebuild once at startup; no persistent secondary index to synchronize.
+  const byId = new Map<string, Location>();
+  const byPath = new Map<string, string>();
+  let last = 0n;
+  let pending: Promise<unknown> = Promise.resolve();
+
+  function register(record: StoredTurn): void {
+    const path = recordPath(record.sessionId, record.turn);
+    if (byId.has(record.turnId) || byPath.has(path)) throw new Error('Duplicate persisted Turn ID.');
+    byId.set(record.turnId, { sessionId: record.sessionId, turn: record.turn });
+    byPath.set(path, record.turnId);
+    if (BigInt(record.turnId) > last) last = BigInt(record.turnId);
+  }
+
+  async function listIfPresent(path: string) {
+    try {
+      const result = await fs.list(path);
+      if (result.truncated) throw new FileError(409, 'TSP startup listing exceeds the filesystem limit.');
+      return result.entries;
+    } catch (error) {
+      if (missing(error)) return [];
+      throw error;
+    }
+  }
+
+  // First inspect every existing identity, then assign IDs to old three-field records.
+  // Legacy IDs represent allocation time, not original conversation time.
+  const legacy: Location[] = [];
+  for (const session of await listIfPresent(directory)) {
+    if (session.type !== 'directory' || !/^(?:[0-9a-f]{2}){1,120}$/.test(session.name)) continue;
+    const sessionId = Buffer.from(session.name, 'hex').toString('utf8');
+    if (sessionDirectory(sessionId) !== directory + '/' + session.name) continue;
+    const files = await listIfPresent(sessionDirectory(sessionId));
+    const turns = files.filter(entry => entry.type === 'file' && /^[1-9]\d*\.json$/.test(entry.name))
+      .map(entry => Number(entry.name.slice(0, -5))).filter(Number.isSafeInteger).sort((a, b) => a - b);
+    for (const turn of turns) {
+      const record = parseStored(await fs.read(recordPath(sessionId, turn)), sessionId, turn, true);
+      if ('turnId' in record) register(record);
+      else legacy.push({ sessionId, turn });
+    }
+  }
+  for (const { sessionId, turn } of legacy) {
+    const path = recordPath(sessionId, turn);
+    const original = parseStored(await fs.read(path), sessionId, turn, true);
+    if ('turnId' in original) throw new Error('TSP changed during startup migration.');
+    const record = { ...original, turnId: nextTurnId(last).toString() };
+    await fs.write(path, serialize(record));
+    register(record);
+    debug('tsp.migrate.complete', { path, turnId: record.turnId });
+  }
+  debug('tsp.index.ready', { records: byId.size, migrated: legacy.length });
+
+  async function read(sessionId: string, turn: number, log: DebugLog): Promise<StoredTurn> {
     const path = recordPath(sessionId, turn);
     log('tsp.read.begin', { path });
     const text = await fs.read(path);
-    let value: unknown;
+    let record: StoredTurn;
     try {
-      value = JSON.parse(text);
+      const parsed = parseStored(text, sessionId, turn);
+      if (!('turnId' in parsed) || byPath.get(path) !== parsed.turnId) throw new Error('Turn ID mismatch.');
+      record = parsed;
     } catch {
-      log('tsp.read.invalid', { path, reason: 'Invalid persisted JSON.' });
-      throw new Error('Invalid persisted TSP JSON.');
-    }
-    const result = recordSchema.safeParse(value);
-    if (!result.success || result.data.sessionId !== sessionId || result.data.turn !== turn) {
-      log('tsp.read.invalid', { path, reason: 'Persisted identity or schema mismatch.' });
+      log('tsp.read.invalid', { path, reason: 'Persisted TSP identity or schema mismatch.' });
       throw new Error('Persisted TSP identity or schema mismatch.');
     }
-    log('tsp.read.complete', { path, bytes: Buffer.byteLength(text, 'utf8') });
-    return result.data;
+    log('tsp.read.complete', { path, turnId: record.turnId, bytes: Buffer.byteLength(text, 'utf8') });
+    return record;
   }
 
   return {
     async write(input, log = debug) {
-      const record = parseInput(recordSchema.safeParse(input));
-      const text = JSON.stringify(record, null, 2) + '\n';
-      const bytes = Buffer.byteLength(text, 'utf8');
-      if (bytes > MAX_RECORD_BYTES) {
-        throw new FileError(413, 'TSP record exceeds 1 MiB.');
-      }
-      const path = recordPath(record.sessionId, record.turn);
-      log('tsp.write.begin', { path, bytes });
-      await fs.mkdir(sessionDirectory(record.sessionId));
-      // Re-summarizing replaces only this turn, as in the DSH store.
-      await fs.write(path, text);
-      log('tsp.write.complete', { path, bytes });
+      const original = parseInput(recordSchema.safeParse(input));
+      // Serialize allocation and replacement together, not just the filesystem write.
+      const result = pending.then(async () => {
+        const path = recordPath(original.sessionId, original.turn);
+        const existingId = byPath.get(path);
+        if (existingId) await read(original.sessionId, original.turn, log);
+        else {
+          // Never replace an unindexed record introduced by an external writer.
+          try {
+            await fs.read(path);
+            throw new FileError(409, 'Unindexed TSP; restart the service.');
+          } catch (error) {
+            if (!missing(error)) throw error;
+          }
+        }
+        const record = { ...original, turnId: existingId ?? nextTurnId(last).toString() };
+        const text = serialize(record);
+        const bytes = Buffer.byteLength(text, 'utf8');
+        log('tsp.write.begin', { path, turnId: record.turnId, bytes });
+        await fs.mkdir(sessionDirectory(record.sessionId));
+        await fs.write(path, text);
+        if (!existingId) register(record);
+        log('tsp.write.complete', { path, turnId: record.turnId, bytes });
+        return record.turnId;
+      });
+      pending = result.then(() => undefined, () => undefined);
+      return result;
     },
 
     async get(input, log = debug) {
       const query = parseInput(getSchema.safeParse(input));
+      if ('turnId' in query) {
+        const location = byId.get(query.turnId);
+        if (!location) throw new FileError(404, 'Turn ID does not exist.');
+        return { records: [await read(location.sessionId, location.turn, log)], nextBeforeTurn: null };
+      }
       if ('turn' in query) {
         return { records: [await read(query.sessionId, query.turn, log)], nextBeforeTurn: null };
       }
-
       const path = sessionDirectory(query.sessionId);
       log('tsp.list.begin', { path, beforeTurn: query.beforeTurn, limit: query.limit ?? 10 });
       let listing: Awaited<ReturnType<FileSystemService['list']>>;
@@ -91,15 +182,13 @@ export function createTspService(fs: FileSystemService): TspService {
         }
         throw error;
       }
-      // The underlying bounded listing is not guaranteed to be ordered.
-      // Never pretend a partial directory listing contains the latest turns.
       if (listing.truncated) throw new FileError(409, 'Session directory exceeds the listing limit; request a specific turn.');
       const turns = listing.entries
         .filter(entry => entry.type === 'file' && /^[1-9]\d*\.json$/.test(entry.name))
         .map(entry => Number(entry.name.slice(0, -5)))
         .filter(turn => Number.isSafeInteger(turn) && (query.beforeTurn === undefined || turn < query.beforeTurn))
         .sort((a, b) => b - a);
-      const records: TurnSummaryRecord[] = [];
+      const records: StoredTurn[] = [];
       let bytes = 0;
       for (const turn of turns.slice(0, query.limit ?? 10)) {
         const record = await read(query.sessionId, turn, log);
@@ -110,11 +199,7 @@ export function createTspService(fs: FileSystemService): TspService {
       }
       const nextBeforeTurn = records.length < turns.length ? records.at(-1)!.turn : null;
       log('tsp.list.complete', { path, records: records.length, bytes, nextBeforeTurn });
-      return {
-        // Present oldest-to-newest for context recovery.
-        nextBeforeTurn,
-        records: records.reverse(),
-      };
+      return { nextBeforeTurn, records: records.reverse() };
     },
   };
 }

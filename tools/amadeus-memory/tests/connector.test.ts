@@ -8,6 +8,8 @@ import { createFileSystem } from '../src/filesystem/local.ts';
 import { FileError } from '../src/filesystem/types.ts';
 import { createTspService } from '../src/tsp/service.ts';
 import { createApp } from '../src/app.ts';
+import { createTaskSummaryService } from '../src/task-summary/service.ts';
+import { nextTurnId, isTurnId, snowflakeEpoch } from '../src/tsp/identity.ts';
 import { debug } from '../src/debug.ts';
 import type { DebugLog } from '../src/debug.ts';
 import { createAdminApp } from '../src/admin/app.ts';
@@ -20,7 +22,8 @@ async function fixture(t: TestContext, log?: DebugLog) {
   await mkdir(root);
   t.after(() => rm(dir, { recursive: true, force: true }));
   const fs = await createFileSystem(root);
-  const app = createApp(createTspService(fs), key, log);
+  const tsp = await createTspService(fs);
+  const app = createApp(tsp, createTaskSummaryService(fs, tsp), key, log);
   function post(endpoint: string, args: object, authenticated = true) {
     return app.request(endpoint, {
       method: 'POST',
@@ -36,28 +39,32 @@ async function fixture(t: TestContext, log?: DebugLog) {
   return { dir, root, fs, post, call };
 }
 
-test('TSP preserves exact DSH records, replaces one turn, and restores paginated numeric order', async t => {
+test('TSP preserves source fields, stable Turn IDs and paginated numeric order', async t => {
   const { root, call, post } = await fixture(t);
   const sessionId = 'a/会话';
   const record = { sessionId, turn: 2, summary: '我记录了第二轮。' };
   const next = { sessionId, turn: 10, summary: '我记录了第十轮。' };
   const other = { sessionId: 'other', turn: 2, summary: '独立会话' };
-  await call('/tsp/write', next);
-  await call('/tsp/write', record);
-  await call('/tsp/write', other);
-  const revised = { ...record, summary: '修订' };
-  await call('/tsp/write', revised);
+  const nextStored = { ...next, turnId: (await call('/tsp/write', next)).turnId };
+  const recordId = (await call('/tsp/write', record)).turnId;
+  const otherStored = { ...other, turnId: (await call('/tsp/write', other)).turnId };
+  const revisedInput = { ...record, summary: '修订' };
+  assert.equal((await call('/tsp/write', revisedInput)).turnId, recordId);
+  const revised = { ...revisedInput, turnId: recordId };
+  assert.ok(isTurnId(recordId));
+  assert.equal(new Set([recordId, nextStored.turnId, otherStored.turnId]).size, 3);
+  assert.deepEqual(await call('/tsp/get', { turnId: recordId }), { records: [revised], nextBeforeTurn: null });
   const path = join(root, 'tsp', 'turn-summary', '612fe4bc9ae8af9d', '2.json');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
   assert.deepEqual(await call('/tsp/get', { sessionId, turn: 2 }), { records: [revised], nextBeforeTurn: null });
-  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revised, next], nextBeforeTurn: null });
-  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [next], nextBeforeTurn: 10 });
+  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revised, nextStored], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [nextStored], nextBeforeTurn: 10 });
   assert.deepEqual(await call('/tsp/get', { sessionId, beforeTurn: 10 }), { records: [revised], nextBeforeTurn: null });
-  assert.deepEqual(await call('/tsp/get', { sessionId: 'other' }), { records: [other], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId: 'other' }), { records: [otherStored], nextBeforeTurn: null });
   assert.deepEqual(await call('/tsp/get', { sessionId: 'missing' }), { records: [], nextBeforeTurn: null });
   assert.equal((await post('/tsp/get', { sessionId, turn: 3 })).status, 404);
   // Recreate the service to verify that no in-memory record cache is required.
-  assert.deepEqual(await createTspService(await createFileSystem(root)).get({ sessionId, turn: 2 }),
+  assert.deepEqual(await (await createTspService(await createFileSystem(root))).get({ sessionId, turn: 2 }),
     { records: [revised], nextBeforeTurn: null });
   assert.equal((await post('/tsp/write', { ...record, summary: '  ' })).status, 400);
   assert.equal((await post('/tsp/write', { ...record, extra: true })).status, 400);
@@ -124,7 +131,8 @@ test('HTTP diagnostics correlate real persistence, reads and rejection without l
   assert.equal(written.status, 200);
   const requestId = written.headers.get('X-Request-Id');
   assert.ok(requestId);
-  assert.deepEqual(JSON.parse(await readFile(join(root, path), 'utf8')), record);
+  const { turnId } = await written.json();
+  assert.deepEqual(JSON.parse(await readFile(join(root, path), 'utf8')), { ...record, turnId });
   const writtenEvents = events.filter(e => e.fields?.requestId === requestId);
   assert.ok(writtenEvents.some(e => e.event === 'tsp.write.complete' && e.fields?.path === path));
   assert.ok(writtenEvents.some(e => e.event === 'http.response' && e.fields?.status === 200));
@@ -172,4 +180,60 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal((await post('/logs', {})).status, 404);
   assert.equal((await local('/tsp/get')).status, 404);
   assert.equal((await local('/dist/runtime/connector.env')).status, 404);
+});
+
+test('Legacy TSPs receive stable Snowflake IDs, preserve text, and survive restart and concurrent writes', async t => {
+  const { root, fs } = await fixture(t);
+  const original = { sessionId: 'legacy', turn: 7, summary: 'original text' };
+  await fs.mkdir('tsp/turn-summary/6c6567616379');
+  await fs.write('tsp/turn-summary/6c6567616379/7.json', JSON.stringify(original));
+  const tsp = await createTspService(fs);
+  const first = (await tsp.get({ sessionId: 'legacy', turn: 7 })).records[0];
+  assert.ok(isTurnId(first.turnId));
+  assert.deepEqual(first, { ...original, turnId: first.turnId });
+  const reopened = await createTspService(await createFileSystem(root));
+  assert.deepEqual((await reopened.get({ turnId: first.turnId })).records, [first]);
+  assert.equal(await reopened.write({ ...original, summary: 'revised' }), first.turnId);
+  const ids = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+    reopened.write({ sessionId: 'new', turn: i + 1, summary: 'new turn' })));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every(id => BigInt(id) > BigInt(first.turnId)));
+  const lastInMs = (100n << 22n) | 4095n;
+  assert.equal(nextTurnId(lastInMs, snowflakeEpoch + 99), 101n << 22n);
+});
+
+test('Task Summary persists independent UUID and cross-session Turn IDs, preserving source records', async t => {
+  const { root, call, post } = await fixture(t);
+  const a = { sessionId: 'first', turn: 2, summary: 'first original' };
+  const b = { sessionId: 'second', turn: 5, summary: 'second original' };
+  const aId = (await call('/tsp/write', a)).turnId;
+  const bId = (await call('/tsp/write', b)).turnId;
+  const sources = [aId, bId];
+  const input = { summary: 'I completed the task.', sources };
+  const created = await call('/task-summary/write', input);
+  assert.equal(created.ok, true);
+  const taskId: string = created.taskId;
+  assert.match(taskId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const task = { taskId, ...input };
+  const path = join(root, 'task-summary', taskId + '.json');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
+  assert.deepEqual(await call('/task-summary/get', { taskId }), task);
+  const reopened = await createFileSystem(root);
+  assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId }), task);
+
+  const revised = { ...task, summary: 'I revised the summary.' };
+  assert.equal((await call('/task-summary/write', revised)).taskId, taskId);
+  const missingId = (BigInt(bId) + (1n << 22n)).toString();
+  assert.equal((await post('/task-summary/write', { ...task, sources: [missingId] })).status, 422);
+  assert.equal((await post('/task-summary/write', { ...task, sources: [aId, aId] })).status, 400);
+  assert.equal((await post('/task-summary/write', { ...task, sources: [] })).status, 400);
+  assert.equal((await post('/task-summary/write', { ...task, status: 'done' })).status, 400);
+  assert.equal((await post('/task-summary/write', task, false)).status, 401);
+  assert.equal((await post('/task-summary/get', { taskId }, false)).status, 401);
+  assert.equal((await post('/task-summary/get', { taskId: '00000000-0000-4000-8000-000000000001' })).status, 404);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
+  assert.deepEqual((await call('/tsp/get', { turnId: aId })).records, [{ ...a, turnId: aId }]);
+  assert.deepEqual((await call('/tsp/get', { turnId: bId })).records, [{ ...b, turnId: bId }]);
+  await writeFile(path, JSON.stringify({ ...revised, taskId: '00000000-0000-4000-8000-000000000001' }));
+  assert.equal((await post('/task-summary/get', { taskId })).status, 500);
 });

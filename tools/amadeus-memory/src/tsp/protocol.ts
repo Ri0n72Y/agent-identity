@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isTurnId } from './identity.ts';
 
 // Same record fields and turn identity as dsh-tsp (PR #29).
 // The byte bound keeps the hex directory name within filesystem component limits.
@@ -13,7 +14,11 @@ export const recordSchema = z.object({
   summary: z.string().refine(value => value.trim().length > 0, 'Expected a nonempty summary.'),
 }).strict();
 
+export const turnIdSchema = z.string().refine(isTurnId, 'Expected a local Snowflake Turn ID.');
+export const storedRecordSchema = recordSchema.extend({ turnId: turnIdSchema });
+
 export const getSchema = z.union([
+  z.object({ turnId: turnIdSchema }).strict(),
   z.object({ sessionId, turn }).strict(),
   z.object({
     sessionId,
@@ -23,4 +28,5 @@ export const getSchema = z.union([
 ]);
 
 export type TurnSummaryRecord = z.infer<typeof recordSchema>;
+export type StoredTurn = z.infer<typeof storedRecordSchema>;
 export type GetTsp = z.infer<typeof getSchema>;

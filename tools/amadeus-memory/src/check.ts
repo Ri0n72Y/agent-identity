@@ -43,19 +43,34 @@ async function check(remote?: string) {
   const sessionId = 'check-' + randomUUID();
   const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。' };
   const absolute = join(config.root, 'tsp', 'turn-summary', Buffer.from(sessionId, 'utf8').toString('hex'), '7.json');
-  await call('/tsp/write', record);
-  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), record);
-  assert.deepEqual((await call('/tsp/get', { sessionId, turn: 7 })).records, [record]);
+  const turnId = (await call('/tsp/write', record)).turnId;
+  const stored = { ...record, turnId };
+  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), stored);
+  assert.deepEqual((await call('/tsp/get', { sessionId, turn: 7 })).records, [stored]);
+  assert.deepEqual((await call('/tsp/get', { turnId })).records, [stored]);
   const next = { ...record, turn: 10, summary: '我记录了下一轮。' };
-  await call('/tsp/write', next);
+  const nextStored = { ...next, turnId: (await call('/tsp/write', next)).turnId };
   const revised = { ...record, summary: '我修订了第七轮。' };
-  await call('/tsp/write', revised);
-  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), revised);
-  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revised, next], nextBeforeTurn: null });
-  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [next], nextBeforeTurn: 10 });
+  assert.equal((await call('/tsp/write', revised)).turnId, turnId);
+  const revisedStored = { ...revised, turnId };
+  assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), revisedStored);
+  assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revisedStored, nextStored], nextBeforeTurn: null });
+  assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [nextStored], nextBeforeTurn: 10 });
   assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
   assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
-  console.log('PASS: real TSP JSON round-trip, replacement, ordering, pagination and closed file routes: ' + sessionId);
+  console.log('PASS: real TSP JSON round-trip, stable IDs, replacement, ordering and pagination: ' + sessionId);
+  const input = { summary: '我验证了 Task Summary。', sources: [turnId, nextStored.turnId] };
+  const { taskId } = await call('/task-summary/write', input);
+  const task = { ...input, taskId };
+  const path = join(config.root, 'task-summary', taskId + '.json');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
+  assert.deepEqual(await call('/task-summary/get', { taskId }), task);
+  const revisedTask = { ...task, summary: '我修订了任务摘要。' };
+  assert.equal((await call('/task-summary/write', revisedTask)).taskId, taskId);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revisedTask);
+  assert.deepEqual((await call('/tsp/get', { turnId })).records, [revisedStored]);
+  denied((await createClient(origin, cloudflare).post('/task-summary/get', { taskId })).status);
+  console.log('PASS: real Task Summary JSON round-trip and independent replacement: ' + taskId);
 }
 
 try {
