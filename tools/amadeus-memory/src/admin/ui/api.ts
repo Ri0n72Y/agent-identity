@@ -16,6 +16,16 @@ type Routes = {
   '/short-memory/get': [GetShortMemory, Result<ShortMemoryService['get']>];
 };
 
+/** @summary Preserve explicit HTTP rejection separately from transport failure. */
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+/** @summary Known pre-write rejection codes from the existing memory routes. */
+export function rejectedWrite(error: unknown) {
+  return error instanceof HttpError && [400,401,403,413,422].includes(error.status);
+}
+
 /** @summary Call the existing authenticated same-origin memory operations. */
 export async function post<K extends keyof Routes>(path: K, input: Routes[K][0], signal?: AbortSignal): Promise<Routes[K][1]> {
   const response = await fetch(path, {
@@ -25,7 +35,12 @@ export async function post<K extends keyof Routes>(path: K, input: Routes[K][0],
     cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
   });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const message = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
+      ? body.error : 'HTTP ' + response.status;
+    throw new HttpError(response.status,message);
+  }
   return response.json();
 }
 

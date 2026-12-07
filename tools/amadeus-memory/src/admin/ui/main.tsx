@@ -24,8 +24,6 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
   const detail = useMemoryStore(s => s.detail);
   const refresh = useMemoryStore(s => s.refresh);
   const open = useMemoryStore(s => s.openDetail);
-  const close = useMemoryStore(s => s.closeDetail);
-  const saved = useMemoryStore(s => s.savedDetail);
   const reload = useMemoryStore(s => s.refreshMemory);
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
     <Routes>
@@ -42,8 +40,8 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
       </>}
     </Routes>
     {!debugOnly && detail && (detail.type === 'task'
-      ? <TaskDialog key={detail.id} id={detail.id} onClose={close} onSaved={saved} onSourceSaved={reload} />
-      : <TspDialog key={detail.id} id={detail.id} onClose={close} onSaved={saved} />)}
+      ? <TaskDialog key={detail.id} />
+      : <TspDialog key={detail.id} />)}
   </MemoryView>;
 }
 
