@@ -225,6 +225,8 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   const path = join(root, 'task-summary', taskId + '.json');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
   assert.deepEqual(await call('/task-summary/get', { taskId, view: 'index' }), task);
+  // The pre-migration three-field JSON must retain its UUID, text and sources.
+  await writeFile(path, JSON.stringify({ taskId, summary: input.summary, sources }));
   const reopened = await createFileSystem(root);
   assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId, view: 'index' }), task);
 

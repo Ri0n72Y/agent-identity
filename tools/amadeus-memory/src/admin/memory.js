@@ -51,7 +51,7 @@
   function empty(text) { content.append(el('div',text,'empty')); }
   async function showDetail(type,id) {
     const seq = ++detailRequest;
-    $('detail-title').textContent = type === 'task' ? 'Task Summary' : 'TSP';
+    $('detail-title').textContent = type === 'task' ? 'Task' : 'TSP';
     $('detail-body').replaceChildren(el('p','读取中…','muted'));
     if (!detail.open) detail.showModal();
     try {
@@ -121,11 +121,11 @@
       } else if(active==='task') {
         const data=await call('task/list',{limit:10,...(cursor?{afterTaskId:cursor}:{})});if(seq!==request)return;
         data.records.forEach(r=>content.append(taskCard(r)));
-        if(!data.records.length)empty('尚无 Task Summary。');
+        if(!data.records.length)empty('尚无 Task。');
         nextCursor=data.nextAfterTaskId; report('本页 '+data.records.length+' 个任务 · UUID 顺序');
       } else {
         const data=await call('short/get',{view,pendingLimit:20});if(seq!==request)return;
-        report('Revision '+data.revision+' · '+data.entries.length+' 个引用 · '+data.needsRefreshTaskIds.length+' 个任务需要核对');
+        report('Revision '+data.revision+' · '+data.entries.length+' 个引用');
         section('当前索引','已处理至 '+(data.throughTurnId??'尚未整理'));
         if(data.document!==undefined) content.append(el('pre',data.document));
         else content.append(el('pre',JSON.stringify({revision:data.revision,throughTurnId:data.throughTurnId,entries:data.entries},null,2)));

@@ -91,8 +91,8 @@ export function createCatalog(db: Database) {
         const turn = decodeTurn(row); account(turn.summary); turns.set(turn.turnId, turn);
       }
     }
-    const origins = new Map<string, Origin>();
-    for (const ids of batches([...new Set([...tasks.values()].flatMap(taskRefs))], 100)) {
+    const origins = new Map<string, Origin>([...turns].map(([id, turn]) => [id, turn]));
+    for (const ids of batches([...new Set([...tasks.values()].flatMap(taskRefs))].filter(id => !origins.has(id)), 100)) {
       for (const row of await db.rows('SELECT turnId, project, timestamp FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
         const origin = originSchema.parse(row); origins.set(origin.turnId, origin);
       }
