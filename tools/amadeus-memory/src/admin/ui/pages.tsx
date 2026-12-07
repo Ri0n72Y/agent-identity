@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import type { FormEvent, ReactNode } from 'react';
 import type { GetShortMemory } from '../../short-memory/protocol.ts';
 import { post, useRead } from './api.ts';
@@ -7,7 +8,7 @@ import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Empty, 
 import { TaskCard, TurnCard } from './records.tsx';
 import type { OpenRecord } from './records.tsx';
 
-type PageProps = { onOpen: OpenRecord };
+type PageProps = { onOpen: OpenRecord; refresh: number };
 type Cursor = string | null;
 type Criteria = { project: string; source: string; sessionId: string; from: string; to: string };
 const emptyCriteria: Criteria = { project: '', source: '', sessionId: '', from: '', to: '' };
@@ -32,25 +33,39 @@ function ReadResult<T>({ state, children }: { state: ReadState<T>; children: (da
   return state.data === undefined ? <Empty>没有记录</Empty> : children(state.data);
 }
 
-/** @summary Apply TSP metadata filters and read pages through the catalog endpoint. */
-export function TspPage({ onOpen }: PageProps) {
-  const [criteria, setCriteria] = useState(emptyCriteria);
-  const [draft, setDraft] = useState(emptyCriteria);
-  const [error, setError] = useState('');
+/** @summary Derive applied TSP filters from the URL, including back/forward navigation. */
+export function TspPage(props: PageProps) {
+  const [params,setParams] = useSearchParams();
+  const criteria = Object.fromEntries(filterLabels.map(([key]) => [key,params.get(key) ?? ''])) as Criteria;
+  const key = JSON.stringify(criteria);
+  return <TspResults key={key} {...props} criteria={criteria} onApply={next => {
+    const updated = new URLSearchParams(params);
+    for (const [field] of filterLabels) {
+      if (next[field]) updated.set(field,next[field]); else updated.delete(field);
+    }
+    setParams(updated);
+  }} />;
+}
+
+/** @summary Keep form drafts and pagination local to the applied URL filter. */
+function TspResults({ onOpen, refresh, criteria, onApply }: PageProps & { criteria: Criteria; onApply: (criteria: Criteria) => void }) {
+  const [draft,setDraft] = useState(criteria);
+  const [error,setError] = useState('');
   const paging = usePagination();
+  const {project,source,sessionId,from,to} = criteria;
   const load = useCallback((signal: AbortSignal) => post('/memory/tsp/list', {
-    ...Object.fromEntries(Object.entries(criteria).filter(([,v]) => v).map(([k,v]) => [k, k === 'from' || k === 'to' ? v + 'T00:00:00Z' : v])),
-    limit: 10, ...(paging.cursor ? { beforeTurnId: paging.cursor } : {}),
-  }, signal), [criteria, paging.cursor]);
+    ...Object.fromEntries(Object.entries({project,source,sessionId,from,to}).filter(([,v]) => v).map(([k,v]) => [k,k === 'from' || k === 'to' ? v + 'T00:00:00Z' : v])),
+    limit:10, ...(paging.cursor ? { beforeTurnId:paging.cursor } : {}),
+  },signal), [project,source,sessionId,from,to,paging.cursor,refresh]);
   const state = useRead(load);
   function apply(event: FormEvent) {
     event.preventDefault();
     const cleaned = Object.fromEntries(Object.entries(draft).map(([k,v]) => [k,v.trim()])) as Criteria;
-    if (cleaned.from && cleaned.to && cleaned.from >= cleaned.to) { setError('起始日期必须早于截止日期。'); return; }
-    setError(''); paging.reset(); setCriteria(cleaned);
+    if(cleaned.from && cleaned.to && cleaned.from >= cleaned.to) { setError('起始日期必须早于截止日期。'); return; }
+    setError(''); paging.reset(); setDraft(cleaned); onApply(cleaned);
   }
-  return <TspPageView draft={draft} error={error} onChange={(k,v) => setDraft(d => ({ ...d, [k]: v }))}
-    onApply={apply} onClear={() => { setDraft(emptyCriteria); setCriteria(emptyCriteria); setError(''); paging.reset(); }}>
+  return <TspPageView draft={draft} error={error} onChange={(k,v) => setDraft(d => ({...d,[k]:v}))}
+    onApply={apply} onClear={() => { setDraft(emptyCriteria); setError(''); paging.reset(); onApply(emptyCriteria); }}>
     <ReadResult state={state}>{data => <>
       <p className="muted">本页 {data.records.length} 条记录</p>
       {data.records.length ? data.records.map(r => <TurnCard key={r.turnId} record={r} onOpen={onOpen} />) : <Empty>没有符合条件的 TSP。</Empty>}
@@ -64,7 +79,7 @@ type TspPageViewProps = {
   onApply: (event: FormEvent) => void; onClear: () => void; children: ReactNode;
 };
 /** @summary TSP filter controls and result layout. */
-function TspPageView({ draft, error, onChange, onApply, onClear, children }: TspPageViewProps) {
+function TspPageView({ draft,error,onChange,onApply,onClear,children }: TspPageViewProps) {
   return <div className="stack">
     <Card><CardContent><form onSubmit={onApply}>
       <FieldGroup className="filter-fields">
@@ -82,9 +97,9 @@ function TspPageView({ draft, error, onChange, onApply, onClear, children }: Tsp
 }
 
 /** @summary Browse tasks by cursor without expanding their original records. */
-export function TaskPage({ onOpen }: PageProps) {
+export function TaskPage({ onOpen,refresh }: PageProps) {
   const paging = usePagination();
-  const load = useCallback((signal: AbortSignal) => post('/task/list', { limit: 10, ...(paging.cursor ? { afterTaskId: paging.cursor } : {}) }, signal), [paging.cursor]);
+  const load = useCallback((signal: AbortSignal) => post('/task/list', { limit: 10, ...(paging.cursor ? { afterTaskId: paging.cursor } : {}) }, signal), [paging.cursor,refresh]);
   const state = useRead(load);
   return <div className="stack">
     <ReadResult state={state}>{data => <>
@@ -96,9 +111,16 @@ export function TaskPage({ onOpen }: PageProps) {
 }
 
 /** @summary Read the same Short Memory view used by agents and open individual references. */
-export function ShortPage({ onOpen }: PageProps) {
-  const [view, setView] = useState<GetShortMemory['view']>('project');
-  const load = useCallback((signal: AbortSignal) => post('/short-memory/get', { view, pendingLimit: 20 }, signal), [view]);
+export function ShortPage({ onOpen,refresh }: PageProps) {
+  const [params,setParams] = useSearchParams();
+  const selected = params.get('view');
+  const view: GetShortMemory['view'] = selected === 'time' || selected === 'index' ? selected : 'project';
+  function setView(next: GetShortMemory['view']) {
+    const updated = new URLSearchParams(params);
+    if(next === 'project') updated.delete('view'); else updated.set('view',next);
+    setParams(updated);
+  }
+  const load = useCallback((signal: AbortSignal) => post('/short-memory/get', { view, pendingLimit:20 },signal), [view,refresh]);
   const state = useRead(load);
   return <div className="stack">
     <Field className="short-filter"><FieldLabel htmlFor="short-view">显示方式</FieldLabel>

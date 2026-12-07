@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Catalog } from '../../database/catalog.ts';
 import type { ShortMemoryService } from '../../short-memory/service.ts';
-import type { StoredTurn } from '../../tsp/protocol.ts';
+import type { StoredTurn, TurnSummaryRecord } from '../../tsp/protocol.ts';
 import type { GetTaskSummary, TaskRead, SetTaskSummary } from '../../task-summary/protocol.ts';
 import type { GetShortMemory, ListTurns, ListTasks } from '../../short-memory/protocol.ts';
 
@@ -9,6 +9,7 @@ type Result<T extends (...args: never[]) => unknown> = Awaited<ReturnType<T>>;
 type Routes = {
   '/memory/tsp/list': [Partial<ListTurns>, Result<Catalog['listTurns']>];
   '/tsp/get': [{ turnId: string }, { records: StoredTurn[] }];
+  '/tsp/write': [TurnSummaryRecord, { ok: true; turnId: string }];
   '/task/list': [Partial<ListTasks>, Result<Catalog['listTasks']>];
   '/task/get': [GetTaskSummary, TaskRead];
   '/task/set': [SetTaskSummary, { ok: true; taskId: string }];
@@ -32,16 +33,16 @@ export type ReadState<T> = { data?: T; error?: string; loading: boolean };
 
 /** @summary Load a read-only resource; discard superseded or unmounted requests. */
 export function useRead<T>(load: (signal: AbortSignal) => Promise<T>): ReadState<T> {
-  const [state, setState] = useState<ReadState<T>>({ loading: true });
+  const [state, setState] = useState<{ load: typeof load; result: ReadState<T> }>({ load, result: { loading: true } });
   useEffect(() => {
     const controller = new AbortController();
-    setState({ loading: true });
+    setState({ load, result: { loading: true } });
     load(controller.signal).then(data => {
-      if (!controller.signal.aborted) setState({ data, loading: false });
+      if (!controller.signal.aborted) setState({ load, result: { data, loading: false } });
     }, error => {
-      if (!controller.signal.aborted) setState({ error: error instanceof Error ? error.message : '读取失败', loading: false });
+      if (!controller.signal.aborted) setState({ load, result: { error: error instanceof Error ? error.message : '读取失败', loading: false } });
     });
     return () => controller.abort();
   }, [load]);
-  return state;
+  return state.load === load ? state.result : { loading: true };
 }

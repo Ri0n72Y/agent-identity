@@ -1,10 +1,9 @@
 import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { MemoryRef } from '../../short-memory/protocol.ts';
 import type { GetTaskSummary, TaskRead } from '../../task-summary/protocol.ts';
 import type { StoredTurn } from '../../tsp/protocol.ts';
 import { post, useRead } from './api.ts';
-import { Alert, Badge, Button, Checkbox, Dialog, Field, FieldGroup, FieldLabel, FieldLegend, FieldSet, Separator, Skeleton, Textarea } from './components.tsx';
+import { Alert, Badge, Button, Checkbox, Dialog, Field, FieldGroup, FieldLabel, FieldLegend, FieldSet, Select, Separator, Skeleton, Textarea } from './components.tsx';
 import { TurnCard, turnOrigin } from './records.tsx';
 import type { OpenRecord } from './records.tsx';
 
@@ -14,70 +13,98 @@ const projections = {
   audit: { includeTSP: true },
 } satisfies Record<string, Omit<GetTaskSummary,'taskId'>>;
 type Mode = keyof typeof projections;
-const modeLabels: Record<Mode,string> = { recent: '摘要与新增经历', history: '完整劳动记录', audit: '摘要与全部来源（审计）' };
+const modeLabels: Record<Mode,string> = { recent:'摘要与新增经历', history:'完整劳动记录', audit:'摘要与全部来源（审计）' };
+type DialogProps = { id: string; onClose: () => void; onSaved: () => void };
 
 function CopyJson({ value }: { value: unknown }) {
-  const [message, setMessage] = useState('复制 JSON');
+  const [message,setMessage] = useState('复制 JSON');
   return <Button variant="outline" size="sm" onClick={async () => {
     try { await navigator.clipboard.writeText(JSON.stringify(value,null,2)); setMessage('已复制'); }
     catch { setMessage('复制失败，请手动选择'); }
   }}>{message}</Button>;
 }
 
-/** @summary One modal owns navigation and prevents closing during a pending write. */
-export function RecordDetail({ reference, onOpen, onClose, onSaved }: { reference: MemoryRef; onOpen: OpenRecord; onClose: () => void; onSaved: () => void }) {
+/** @summary Shared TSP read/edit dialog; only the summary is mutable in this form. */
+export function TspDialog({ id,readOnly,onClose,onSaved }: DialogProps & { readOnly: boolean }) {
+  const [editing,setEditing] = useState(false);
   const [busy,setBusy] = useState(false);
-  return <Dialog title={reference.type === 'task' ? 'Task' : 'TSP'} busy={busy} onClose={onClose}>
-    <p className="record-id">{reference.id}</p>
-    {reference.type === 'tsp' ? <TspDetail id={reference.id} /> :
-      <TaskDetail id={reference.id} onOpen={onOpen} busy={busy} onBusy={setBusy} onSaved={onSaved} />}
+  const [reload,setReload] = useState(0);
+  const load = useCallback((signal: AbortSignal) => post('/tsp/get',{turnId:id},signal),[id,reload]);
+  const state = useRead(load);
+  const record = state.data?.records[0];
+  function cancel() { setEditing(false); setReload(n => n+1); }
+  return <Dialog title="TSP" busy={busy || editing} onClose={onClose}>
+    <p className="record-id">{id}</p>
+    {state.loading ? <Skeleton /> : state.error || !record ? <Alert>{state.error ?? '记录不存在。'}</Alert> :
+      <div className="stack">
+        <p className="muted">{turnOrigin(record)}</p><p className="muted">Session: {record.sessionId}</p>
+        {editing ? <TspEditor record={record} busy={busy} onBusy={setBusy} onCancel={cancel} onSaved={onSaved} /> :
+          <><pre>{record.summary}</pre>{!readOnly && <Button onClick={() => setEditing(true)}>编辑 TSP 正文</Button>}</>}
+        {readOnly && <p className="muted">Task 摘要正在编辑，本次仅查看来源。结束摘要编辑后可修改原始 TSP。</p>}
+        <CopyJson value={record} />
+      </div>}
   </Dialog>;
 }
 
-function TspDetail({ id }: { id: string }) {
-  const load = useCallback((signal: AbortSignal) => post('/tsp/get',{turnId:id},signal),[id]);
-  const state = useRead(load);
-  if(state.loading) return <Skeleton />;
-  if(state.error) return <Alert>{state.error}</Alert>;
-  const record = state.data?.records[0];
-  if(!record) return <Alert>记录不存在。</Alert>;
-  return <div className="stack"><p className="muted">{turnOrigin(record)}</p><p className="muted">Session: {record.sessionId}</p><pre>{record.summary}</pre><CopyJson value={record} /></div>;
+/** @summary Submit a correction with the existing Session/turn identity; never create a new identity deliberately. */
+function TspEditor({ record,busy,onBusy,onCancel,onSaved }: { record: StoredTurn; busy: boolean; onBusy: (busy:boolean)=>void; onCancel:()=>void; onSaved:()=>void }) {
+  const [summary,setSummary] = useState(record.summary);
+  const [error,setError] = useState('');
+  const [uncertain,setUncertain] = useState(false);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if(busy || uncertain) return;
+    if(!summary.trim()) { setError('请输入正文。'); return; }
+    onBusy(true); setError('');
+    try {
+      const result = await post('/tsp/write',{sessionId:record.sessionId,turn:record.turn,summary});
+      if(result.turnId !== record.turnId) throw new Error('返回的 Turn ID 不匹配');
+      onSaved();
+    } catch(e) {
+      setUncertain(true);
+      setError('保存未确认：' + (e instanceof Error ? e.message : '未知错误') + '。重新读取后再决定是否重试。');
+    } finally { onBusy(false); }
+  }
+  return <form onSubmit={save} className="stack">
+    <Field><FieldLabel htmlFor="tsp-summary">Summary（身份与 Metadata 保持不变）</FieldLabel>
+      <Textarea id="tsp-summary" rows={10} value={summary} disabled={busy || uncertain} onChange={e => setSummary(e.target.value)} /></Field>
+    {error && <Alert>{error}</Alert>}
+    <div className="actions"><Button type="submit" disabled={busy || uncertain}>{busy ? '保存中…' : '保存正文'}</Button>
+      <Button variant="outline" disabled={busy} onClick={onCancel}>{uncertain ? '重新读取' : '取消编辑'}</Button></div>
+  </form>;
 }
 
-type TaskDetailProps = { id: string; onOpen: OpenRecord; busy: boolean; onBusy: (busy: boolean) => void; onSaved: () => void };
-/** @summary Select the requested projection; all modes share get_task. */
-function TaskDetail(props: TaskDetailProps) {
+/** @summary Task dialog stays mounted when a source TSP dialog opens. */
+export function TaskDialog({ id,refresh,onOpenTsp,onClose,onSaved }: DialogProps & { refresh: number; onOpenTsp: (id:string,readOnly:boolean)=>void }) {
   const [mode,setMode] = useState<Mode>('recent');
-  const [reload,setReload] = useState(0);
-  return <div className="stack">
-    <Field className="short-filter"><FieldLabel htmlFor="task-mode">读取范围</FieldLabel>
-      <select data-slot="select" id="task-mode" value={mode} disabled={props.busy} onChange={e => setMode(e.target.value as Mode)}>
-        {(Object.keys(modeLabels) as Mode[]).map(m => <option key={m} value={m}>{modeLabels[m]}</option>)}
-      </select>
-    </Field>
-    <TaskReadPanel key={mode + ':' + reload} {...props} mode={mode} onReload={() => setReload(n => n+1)} />
-  </div>;
-}
-
-/** @summary Load a single snapshot and own exactly one editor for it. */
-function TaskReadPanel({ id, mode, onOpen, busy, onBusy, onSaved, onReload }: TaskDetailProps & { mode: Mode; onReload: () => void }) {
-  const load = useCallback((signal: AbortSignal) => post('/task/get',{taskId:id,...projections[mode]},signal),[id,mode]);
-  const state = useRead(load);
   const [editing,setEditing] = useState(false);
-  if(state.loading) return <Skeleton />;
-  if(state.error || !state.data) return <Alert>{state.error ?? '记录不存在'}</Alert>;
+  const [busy,setBusy] = useState(false);
+  const [reload,setReload] = useState(0);
+  const load = useCallback((signal: AbortSignal) => post('/task/get',{taskId:id,...projections[mode]},signal),[id,mode,reload,refresh]);
+  const state = useRead(load);
   const task = state.data;
-  const canEdit = mode === 'recent' && task.summary !== undefined && task.summarized !== undefined && task.new !== undefined && task.newRecords !== undefined;
-  return <div className="stack">
-    <TaskContentView task={task} onOpen={busy ? undefined : onOpen} />
-    {canEdit && (editing ? <TaskEditor task={task as EditableTask} busy={busy} onBusy={onBusy} onSaved={onSaved} onCancel={onReload} /> :
-      <Button onClick={() => setEditing(true)}>手动整理 Summary</Button>)}
-    <CopyJson value={task} />
-  </div>;
+  const canEdit = mode === 'recent' && task?.summary !== undefined && task.summarized !== undefined && task.new !== undefined && task.newRecords !== undefined;
+  function cancel() { setEditing(false); setReload(n => n+1); }
+  const open: OpenRecord = ref => { if(ref.type === 'tsp') onOpenTsp(ref.id,editing); };
+  return <Dialog title="Task" busy={busy || editing} onClose={onClose}>
+    <p className="record-id">{id}</p>
+    <div className="stack">
+      <Field className="short-filter"><FieldLabel htmlFor="task-mode">读取范围</FieldLabel>
+        <Select id="task-mode" value={mode} disabled={busy || editing} onChange={e => setMode(e.target.value as Mode)}>
+          {(Object.keys(modeLabels) as Mode[]).map(m => <option key={m} value={m}>{modeLabels[m]}</option>)}
+        </Select></Field>
+      {state.loading ? <Skeleton /> : state.error || !task ? <Alert>{state.error ?? '记录不存在。'}</Alert> : <>
+        <TaskContentView task={task} onOpen={busy ? undefined : open} />
+        {canEdit && (editing ? <TaskEditor task={task as EditableTask} busy={busy} onBusy={setBusy} onSaved={onSaved} onCancel={cancel} /> :
+          <Button onClick={() => setEditing(true)}>编辑 Summary</Button>)}
+        <CopyJson value={task} />
+      </>}
+    </div>
+  </Dialog>;
 }
 
-/** @summary Present the projected fields; absent fields are not empty history. */
-function TaskContentView({ task, onOpen }: { task: TaskRead; onOpen?: OpenRecord }) {
+/** @summary Present projected fields and open original records on demand. */
+function TaskContentView({ task,onOpen }: { task: TaskRead; onOpen?: OpenRecord }) {
   return <>
     {task.summary !== undefined && <section className="stack"><h3>Summary</h3><pre>{task.summary ?? '尚未生成摘要'}</pre></section>}
     {(['summarized','new'] as const).map(field => {
@@ -87,7 +114,7 @@ function TaskContentView({ task, onOpen }: { task: TaskRead; onOpen?: OpenRecord
       return <section className="stack" key={field}>
         <h3>{field === 'new' ? '待摘要 TSP' : '已摘要 TSP'} <Badge>{ids.length}</Badge></h3>
         {records ? records.map(record => <TurnCard key={record.turnId} record={record} preview={false} onOpen={onOpen} />) :
-          <div className="reference-list">{ids.map(id => <Button key={id} variant="outline" size="sm" disabled={!onOpen} onClick={() => onOpen?.({ type:'tsp', id })}>{id}</Button>)}</div>}
+          <div className="reference-list">{ids.map(id => <Button key={id} variant="outline" size="sm" disabled={!onOpen} onClick={() => onOpen?.({type:'tsp',id})}>{id}</Button>)}</div>}
       </section>;
     })}
   </>;
@@ -138,6 +165,6 @@ function TaskEditorView({ summary, records, covered, busy, uncertain, error, onS
     </FieldGroup>
     {error && <Alert>{error}</Alert>}
     <div className="actions"><Button type="submit" disabled={busy || uncertain}>{busy ? '保存中…' : '保存摘要'}</Button>
-      <Button variant="outline" disabled={busy} onClick={onCancel}>{uncertain ? '重新读取' : '取消'}</Button></div>
+      <Button variant="outline" disabled={busy} onClick={onCancel}>{uncertain ? '重新读取' : '取消编辑'}</Button></div>
   </form></>;
 }

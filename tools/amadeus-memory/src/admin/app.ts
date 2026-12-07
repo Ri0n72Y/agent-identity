@@ -6,9 +6,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '@hono/zod-validator';
 import { FileError } from '../filesystem/types.ts';
 import { debug, getDebugLogs } from '../debug.ts';
-import { getSchema } from '../tsp/protocol.ts';
 import { listTurnsSchema } from '../short-memory/protocol.ts';
-import { createMemoryRoutes } from '../memory-routes.ts';
+import { createMemoryRoutes, createTspRoutes } from '../memory-routes.ts';
 import type { TspService } from '../tsp/service.ts';
 import type { TaskSummaryService } from '../task-summary/service.ts';
 import type { ShortMemoryService } from '../short-memory/service.ts';
@@ -52,7 +51,7 @@ export async function createAdminApp(port: number, memory?: MemoryPanel) {
   // Fixed local assets and explicit SPA routes only; never expose filesystem directories.
   const html = await readFile(new URL('./memory.html', import.meta.url), 'utf8');
   const page = memory ? html : html.replace('<body>', '<body data-debug-only="true">');
-  for (const route of memory ? ['/', '/short', '/task', '/debug'] : ['/', '/debug']) {
+  for (const route of memory ? ['/', '/short', '/tsp', '/task', '/debug'] : ['/', '/debug']) {
     app.get(route, c => c.html(page));
   }
   for (const [route, file, contentType] of [
@@ -72,7 +71,7 @@ export async function createAdminApp(port: number, memory?: MemoryPanel) {
   });
   if (memory) {
     app.post('/memory/tsp/list', zValidator('json', listTurnsSchema), async c => c.json(await memory.catalog.listTurns(c.req.valid('json'))));
-    app.post('/tsp/get', zValidator('json', getSchema), async c => c.json(await memory.tsp.get(c.req.valid('json'))));
+    app.route('/', createTspRoutes(memory.tsp));
     app.route('/', createMemoryRoutes(memory.tasks, { short: memory.short, catalog: memory.catalog }));
   }
   return app;

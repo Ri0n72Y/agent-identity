@@ -26,7 +26,7 @@ Legacy Task JSON {taskId,summary,sources} is converted on offline import. This i
 
 ## Private frontend
 
-The memory panel is a React/TypeScript application in src/admin/ui, composed from locally maintained shadcn-style primitives. No CLI or external browser assets. Run `pnpm install --frozen-lockfile` and `pnpm build:admin` before starting the source server; Docker builds the fixed assets automatically. React Router owns TSP/Short/Task/DEBUG navigation; Zustand owns shared workspace selection and refresh. The debug component owns xterm and polling, cleaning up on route exit. Build the frontend before running the existing test suite. Local visual acceptance is separate from CI.
+The memory panel is a React/TypeScript application in src/admin/ui, composed from locally maintained shadcn-style primitives. No CLI or external browser assets. Run `pnpm install --frozen-lockfile` and `pnpm build:admin` before starting the source server; Docker builds the fixed assets automatically. Short Memory is the read-only homepage (/); TSP (/tsp), Task (/task), DEBUG (/debug) are sidebar routes. React Router owns navigation and applied URL filters (TSP metadata, Short view). Zustand owns the shared Task/TSP dialogs and refresh without remounting pages. Task and TSP have separate reusable dialogs; a source TSP can be viewed over an editing Task without losing its draft. TSP correction uses the existing /tsp/write operation and preserves its identity and metadata. The debug component owns xterm and polling, cleaning up on route exit. Build the frontend before running the existing test suite. Local visual acceptance is separate from CI.
 
 ## Verification
 

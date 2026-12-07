@@ -15,7 +15,7 @@ export function TurnCard({ record, onOpen, preview = true }: { record: StoredTur
   return <Card>
     <CardHeader><CardTitle className="record-id">{record.turnId}</CardTitle><CardDescription>{turnOrigin(record)}</CardDescription></CardHeader>
     <CardContent><p className={preview ? 'summary preview' : 'summary'}>{record.summary}</p></CardContent>
-    {onOpen && <CardFooter><Button variant="outline" size="sm" onClick={() => onOpen({ type: 'tsp', id: record.turnId })}>查看</Button></CardFooter>}
+    {onOpen && <CardFooter><Button variant="outline" size="sm" onClick={() => onOpen({ type: 'tsp', id: record.turnId })}>{preview ? '查看 / 编辑' : '查看'}</Button></CardFooter>}
   </Card>;
 }
 
@@ -25,7 +25,7 @@ export function TaskCard({ record, onOpen }: { record: TaskSummary; onOpen: Open
     <CardHeader><CardTitle className="record-id">{record.taskId}</CardTitle>
       <CardDescription><Badge>{record.summarized.length} 已摘要</Badge> <Badge>{record.new.length} 待摘要</Badge></CardDescription>
     </CardHeader>
-    <CardContent><p className="summary preview">{record.summary ?? '尚未生成摘要'}</p></CardContent>
-    <CardFooter><Button variant="outline" size="sm" onClick={() => onOpen({ type: 'task', id: record.taskId })}>查看进展</Button></CardFooter>
+    <CardContent><p className="summary">{record.summary ?? '尚未生成摘要'}</p></CardContent>
+    <CardFooter><Button variant="outline" size="sm" onClick={() => onOpen({ type: 'task', id: record.taskId })}>查看 / 编辑</Button></CardFooter>
   </Card>;
 }

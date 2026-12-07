@@ -3,29 +3,32 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 're
 import type { ReactNode } from 'react';
 import { Button } from './components.tsx';
 import { TspPage, TaskPage, ShortPage } from './pages.tsx';
-import { RecordDetail } from './detail.tsx';
+import { TaskDialog, TspDialog } from './detail.tsx';
 import { DebugTerminal } from './terminal.tsx';
 import { useMemoryStore } from './store.ts';
 import './styles.css';
 
 const pages = {
-  '/': { title:'TSP List', description:'原子经历 · 按分配顺序浏览，事件时间以记录 Metadata 为准。' },
-  '/short': { title:'Short Memory', description:'近期记忆索引 · 查看摘要和待整理经历，按需展开来源。' },
-  '/task': { title:'Task Memory', description:'任务级劳动摘要 · 按需追溯与整理。' },
+  '/': { title:'Short Memory', description:'近期记忆 · 只读索引与待整理经历，按需展开原始记录。' },
+  '/task': { title:'Task List', description:'任务级劳动摘要 · 查看、编辑与追溯。' },
+  '/tsp': { title:'TSP List', description:'原子经历 · 筛选、分页、查看与编辑。' },
   '/debug': { title:'DEBUG Terminal', description:'Local diagnostics · Read-only · Last 500 events on server.' },
 };
 type Page = keyof typeof pages;
-const memoryPages = ['/', '/short', '/task'] as const;
+const memoryPages = ['/', '/task', '/tsp'] as const;
 
-/** @summary Route the private workspace and connect cross-page selection and refresh state. */
+/** @summary Route pages and mount both reusable detail dialogs in the shared workspace. */
 function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const page: Page = debugOnly ? '/debug' : Object.hasOwn(pages, pathname) ? pathname as Page : '/';
-  const detail = useMemoryStore(s => s.detail);
+  const taskId = useMemoryStore(s => s.taskId);
+  const tsp = useMemoryStore(s => s.tsp);
   const refresh = useMemoryStore(s => s.refresh);
   const open = useMemoryStore(s => s.openDetail);
-  const close = useMemoryStore(s => s.closeDetail);
-  const saved = useMemoryStore(s => s.savedTask);
+  const closeTask = useMemoryStore(s => s.closeTask);
+  const closeTsp = useMemoryStore(s => s.closeTsp);
+  const savedTask = useMemoryStore(s => s.savedTask);
+  const savedTsp = useMemoryStore(s => s.savedTsp);
   const reload = useMemoryStore(s => s.refreshMemory);
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
     <Routes>
@@ -33,14 +36,17 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
         <Route path="/debug" element={<DebugTerminal />} />
         <Route path="*" element={<Navigate replace to="/debug" />} />
       </> : <>
-        <Route path="/" element={<TspPage key={'tsp:'+refresh} onOpen={open} />} />
-        <Route path="/short" element={<ShortPage key={'short:'+refresh} onOpen={open} />} />
-        <Route path="/task" element={<TaskPage key={'task:'+refresh} onOpen={open} />} />
+        <Route path="/" element={<ShortPage onOpen={open} refresh={refresh} />} />
+        <Route path="/short" element={<Navigate replace to={'/' + search} />} />
+        <Route path="/task" element={<TaskPage onOpen={open} refresh={refresh} />} />
+        <Route path="/tsp" element={<TspPage onOpen={open} refresh={refresh} />} />
         <Route path="/debug" element={<DebugTerminal />} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </>}
     </Routes>
-    {detail && !debugOnly && <RecordDetail key={detail.type + ':' + detail.id} reference={detail} onOpen={open} onClose={close} onSaved={saved} />}
+    {!debugOnly && taskId && <TaskDialog key={taskId} id={taskId} refresh={refresh}
+      onOpenTsp={(id,readOnly) => open({type:'tsp',id},readOnly)} onClose={closeTask} onSaved={savedTask} />}
+    {!debugOnly && tsp && <TspDialog key={tsp.id} id={tsp.id} readOnly={tsp.readOnly} onClose={closeTsp} onSaved={savedTsp} />}
   </MemoryView>;
 }
 

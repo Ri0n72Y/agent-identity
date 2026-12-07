@@ -9,12 +9,11 @@ import { FileError } from './filesystem/types.ts';
 import { debug } from './debug.ts';
 import type { DebugLog } from './debug.ts';
 import type { TspService } from './tsp/service.ts';
-import { recordSchema, getSchema } from './tsp/protocol.ts';
 
 import type { TaskSummaryService } from './task-summary/service.ts';
 import { getPrompt, getPromptSchema } from './prompts/service.ts';
 
-import { createMemoryRoutes } from './memory-routes.ts';
+import { createMemoryRoutes, createTspRoutes } from './memory-routes.ts';
 import type { MemoryViews } from './memory-routes.ts';
 type AppEnv = { Variables: { requestId: string } };
 
@@ -75,13 +74,7 @@ export function createApp(tsp: TspService, tasks: TaskSummaryService, token: str
   }
 
   app.get('/health', async c => { await checkHealth(); return c.json({ ok: true }); });
-  app.post('/tsp/write', zValidator<typeof recordSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', recordSchema, logValidationFailure), async c => {
-    const turnId = await tsp.write(c.req.valid('json'), trace(c.get('requestId')));
-    return c.json({ ok: true, turnId });
-  });
-  app.post('/tsp/get', zValidator<typeof getSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getSchema, logValidationFailure), async c => {
-    return c.json(await tsp.get(c.req.valid('json'), trace(c.get('requestId'))));
-  });
+  app.route('/', createTspRoutes(tsp, log));
   app.post('/prompt/get', zValidator<typeof getPromptSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getPromptSchema, logValidationFailure), async c => {
     return c.json(await getPrompt(c.req.valid('json'), trace(c.get('requestId'))));
   });
