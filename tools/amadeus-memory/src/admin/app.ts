@@ -49,24 +49,18 @@ export async function createAdminApp(port: number, memory?: MemoryPanel) {
     debug('admin.request_failed', { reason: 'Management operation failed.' });
     return c.json({ error: 'Management operation failed.' }, 500);
   });
-  // Fixed local assets only; never expose the workspace or node_modules as a directory.
-  const assets = [
-    [memory ? '/debug' : '/', './index.html', 'text/html; charset=utf-8'],
-    ...(memory ? [
-      ['/', './memory.html', 'text/html; charset=utf-8'],
-      ['/memory.js', '../../dist/admin/memory.js', 'text/javascript; charset=utf-8'],
-      ['/memory.css', '../../dist/admin/memory.css', 'text/css; charset=utf-8'],
-    ] as const : []),
-    ['/admin.js', './admin.js', 'text/javascript; charset=utf-8'],
-    ['/admin.css', './admin.css', 'text/css; charset=utf-8'],
-    ['/vendor/xterm.js', '../../node_modules/@xterm/xterm/lib/xterm.js', 'text/javascript; charset=utf-8'],
-    ['/vendor/xterm.css', '../../node_modules/@xterm/xterm/css/xterm.css', 'text/css; charset=utf-8'],
-    ['/vendor/fit.js', '../../node_modules/@xterm/addon-fit/lib/addon-fit.js', 'text/javascript; charset=utf-8'],
-  ] as const;
-  for (const [route, file, contentType] of assets) {
+  // Fixed local assets and explicit SPA routes only; never expose filesystem directories.
+  const html = await readFile(new URL('./memory.html', import.meta.url), 'utf8');
+  const page = memory ? html : html.replace('<body>', '<body data-debug-only="true">');
+  for (const route of memory ? ['/', '/short', '/task', '/debug'] : ['/', '/debug']) {
+    app.get(route, c => c.html(page));
+  }
+  for (const [route, file, contentType] of [
+    ['/memory.js', '../../dist/admin/memory.js', 'text/javascript; charset=utf-8'],
+    ['/memory.css', '../../dist/admin/memory.css', 'text/css; charset=utf-8'],
+  ] as const) {
     const content = await readFile(new URL(file, import.meta.url), 'utf8');
-    const page = memory && route === '/debug' ? content.replace('<!-- MEMORY_LINK -->', '<a href="/">Memory</a>') : content;
-    app.get(route, c => c.body(page, 200, { 'Content-Type': contentType }));
+    app.get(route, c => c.body(content, 200, { 'Content-Type': contentType }));
   }
   app.get('/logs', c => {
     const raw = c.req.query('after') ?? '0';

@@ -166,8 +166,9 @@ test('local admin serves real terminal assets and incremental logs without expos
   const local = (path: string, headers: Record<string, string> = {}) =>
     admin.request('http://' + host + path, { headers: { Host: host, ...headers } });
   assert.equal((await local('/')).status, 200);
-  assert.equal((await local('/vendor/xterm.js')).status, 200);
-  assert.equal((await local('/vendor/fit.js')).status, 200);
+  assert.equal((await local('/debug')).status, 200);
+  assert.equal((await local('/memory.js')).status, 200);
+  assert.equal((await local('/memory.css')).status, 200);
   assert.equal((await local('/logs', { Host: 'external.example' })).status, 403);
   assert.equal((await local('/logs', { Origin: 'https://external.example' })).status, 403);
   assert.equal((await local('/logs', { 'Sec-Fetch-Site': 'cross-site' })).status, 403);

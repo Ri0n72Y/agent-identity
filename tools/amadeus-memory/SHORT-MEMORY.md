@@ -38,7 +38,7 @@ Use get_prompt(task_summary/short_memory). Choose which new experiences to keep 
 
 ## Panel and acceptance
 
-Private maintenance panel at http://127.0.0.1:3183/ (SSH local forward if remote), admin / independent ADMIN_PASSWORD. No public tunnel. TSP List filters, Task Memory opens the same default Task response, supports explicit history/audit and manual summary editing with selection of covered new TSPs, Short Memory renders project/time/index and pending. The Memory UI is React/TypeScript with local shadcn-style components and uses the existing authenticated routes; the independent DEBUG terminal stays at /debug. `pnpm build:admin` generates the two local assets. Docker builds them automatically.
+Private maintenance panel at http://127.0.0.1:3183/ (SSH local forward if remote), admin / independent ADMIN_PASSWORD. No public tunnel. TSP List filters, Task Memory opens the same default Task response, supports explicit history/audit and manual summary editing with selection of covered new TSPs, Short Memory renders project/time/index and pending. The Memory UI is React/TypeScript with local shadcn-style components and uses the existing authenticated routes; DEBUG is a React route component at /debug. React Router owns navigation and Zustand owns shared workspace state. `pnpm build:admin` generates the two local assets. Docker builds them automatically.
 
 Run only against a fresh isolated Compose database, no production tunnel (avoid host port conflicts):
 

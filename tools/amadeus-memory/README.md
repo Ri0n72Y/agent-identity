@@ -26,7 +26,7 @@ Legacy Task JSON {taskId,summary,sources} is converted on offline import. This i
 
 ## Private frontend
 
-The memory panel is a React/TypeScript application in src/admin/ui, composed from locally maintained shadcn-style primitives. No CLI or external browser assets. Run `pnpm install --frozen-lockfile` and `pnpm build:admin` before starting the source server; Docker builds the fixed assets automatically. The independent xterm debug terminal retains its existing implementation. Local visual acceptance is separate from CI.
+The memory panel is a React/TypeScript application in src/admin/ui, composed from locally maintained shadcn-style primitives. No CLI or external browser assets. Run `pnpm install --frozen-lockfile` and `pnpm build:admin` before starting the source server; Docker builds the fixed assets automatically. React Router owns TSP/Short/Task/DEBUG navigation; Zustand owns shared workspace selection and refresh. The debug component owns xterm and polling, cleaning up on route exit. Build the frontend before running the existing test suite. Local visual acceptance is separate from CI.
 
 ## Verification
 

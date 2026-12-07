@@ -33,7 +33,9 @@
     "esbuild": "0.25.12",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "typescript": "^5.9.3"
+    "react-router": "7.18.7",
+    "typescript": "^5.9.3",
+    "zustand": "5.0.12"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
