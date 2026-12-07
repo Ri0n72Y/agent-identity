@@ -14,7 +14,7 @@ Short Memory is a separate current reference index:
 {"revision":0,"throughTurnId":null,"entries":[{"type":"task","id":"00000000-0000-4000-8000-000000000001"}]}
 ```
 
-No duplicate prose. Revision prevents accidental stale index replacement; throughTurnId is the last explicitly processed allocation ID, not event time. One designated Agent maintains Short Memory; each Task has a single responsible writer by operational convention, not enforced per-Agent authorization. No cross-request locks or multi-writer guarantees. These rules do not prohibit multiple Agents from writing independent TSPs or Tasks.
+No duplicate prose. Revision prevents accidental stale index replacement; throughTurnId is the last explicitly processed allocation ID, not event time. One designated Agent maintains Short Memory; each Task has a single responsible writer (Agent or human) by operational convention, not enforced per-Agent authorization. No cross-request locks or multi-writer guarantees. These rules do not prohibit multiple Agents from writing independent TSPs or Tasks.
 
 ## API
 
@@ -22,13 +22,13 @@ All routes use the existing bearer key. Nine tools, same route names; the Task i
 
 | HTTP | Tool | Contract |
 | --- | --- | --- |
-| POST /task-summary/set | set_task_summary | {taskId?,summary,summarized,new}; complete replacement, returns {ok:true,taskId} |
-| POST /task-summary/get | get_task_summary | {taskId,view?:expanded/index}; record plus newRecords in expanded (default), no expansion for index |
-| POST /task-summary/list | list_task_summary | {afterTaskId?,limit?}; canonical records, nextAfterTaskId |
+| POST /task/set | set_task | {taskId?,summary,summarized,new}; complete replacement, returns {ok:true,taskId} |
+| POST /task/get | get_task | {taskId,fields?:['summary'|'summarized'|'new',...],includeTSP?:boolean}; taskId plus selected fields; omission expands only selected new; true expands all selected reference lists; false expands none |
+| POST /task/list | list_tasks | {afterTaskId?,limit?}; canonical records, nextAfterTaskId |
 | POST /short-memory/get | get_short_memory | {view?:project/time/index,pendingLimit?:1–20}; index, optional Markdown document, pending:{records,more} |
 | POST /short-memory/set | set_short_memory | {revision,throughTurnId,entries}; returns {ok:true,revision:newRevision} |
 
-Task writes validate all referenced IDs, including both lists, but do not load their text. Expanded Task reads only new source records (4 MiB budget; use index and get_tsp if oversized). List reads only Task records. Short Memory resolves selected Tasks and their new text, and independent TSPs; summarized sources contribute only reference and metadata. Raw TSP references already represented by a selected Task are suppressed from presentation, not removed from index. A Task can span projects and is grouped once under its combined project label. Sort by latest known event time, mark unknown times/projects, use allocation IDs only as tie-breakers. No model calls. Reads do not alter either index.
+Task writes validate all referenced IDs, including both lists, but do not load their text. Task reads project actual fields; omitted fields defaults to all three, omitted includeTSP expands only new. true expands selected reference lists, false expands none (4 MiB budget; use fewer fields or get_tsp if oversized). Routine recovery uses the default; explicit history or audit may request all TSPs. List reads only Task records. Short Memory displays selected Tasks' summaries and new reference IDs, plus independent TSP text; Task sources contribute reference and metadata only. Open a single Task for its new text. Raw TSP references already represented by a selected Task are suppressed from presentation, not removed from index. A Task can span projects and is grouped once under its combined project label. Sort by latest known event time, mark unknown times/projects, use allocation IDs only as tie-breakers. No model calls. Reads do not alter either index.
 
 Pending batch: 20 records or 4 MiB of serialized data, in allocation ID ascending order. Cursor may remain unchanged or advance to an ID in the next bounded batch; stale revision or invalid cursor is 409. Missing references are 422. Index max 200 entries and rendered Markdown max 4 MiB are initial operational limits, not semantic memory definitions. Index-only reads permit recovery from oversized expanded views. Index writes check identity existence only, not expanded text size. Stored sources cannot be deleted by this API.
 
@@ -38,7 +38,7 @@ Use get_prompt(task_summary/short_memory). Choose which new experiences to keep 
 
 ## Panel and acceptance
 
-Private read-only panel at http://127.0.0.1:3183/ (SSH local forward if remote), admin / independent ADMIN_PASSWORD. No public tunnel. TSP List filters, Task Memory displays summarized/new counts and opens either group's source TSP, Short Memory renders project/time/index and pending. DEBUG at /debug.
+Private maintenance panel at http://127.0.0.1:3183/ (SSH local forward if remote), admin / independent ADMIN_PASSWORD. No public tunnel. TSP List filters, Task Memory opens the same default Task response, supports explicit history/audit and manual summary editing with selection of covered new TSPs, Short Memory renders project/time/index and pending. DEBUG at /debug.
 
 Run only against a fresh isolated Compose database, no production tunnel (avoid host port conflicts):
 
@@ -47,4 +47,4 @@ docker compose -p amadeus-short-test up -d --build --wait
 docker compose -p amadeus-short-test exec memory node src/check-short.ts --disposable
 ```
 
-The check refuses nonempty memory. It exercises uncompressed creation, accumulation, partial compression, live new text, full compression, split, deduplication, invalid references, cursor/revision conflicts, list pagination and private panel reads. Run the ordinary API check, migration/restart and backup/restore acceptance separately; visual panel acceptance is the owner's task.
+The check refuses nonempty memory. It exercises uncompressed creation, accumulation, partial compression, live new text, full compression, split, deduplication, invalid references, cursor/revision conflicts, list pagination and shared private panel reads and writes. Run the ordinary API check, migration/restart and backup/restore acceptance separately; visual panel acceptance is the owner's task.
