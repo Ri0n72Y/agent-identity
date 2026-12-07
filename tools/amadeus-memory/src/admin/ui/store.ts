@@ -5,6 +5,7 @@ import type { MemoryRef } from '../../short-memory/protocol.ts';
 import type { StoredTurn } from '../../tsp/protocol.ts';
 import type { GetTaskSummary, TaskRead } from '../../task-summary/protocol.ts';
 import { post, rejectedWrite } from './api.ts';
+import { draftStorage } from './draft-storage.ts';
 
 export const taskProjections = {
   recent: {},
@@ -232,7 +233,7 @@ export const useMemoryStore = create<MemoryState>()(
     },
   })), {
     name:'amadeus-memory-drafts',
-    storage:createJSONStorage(()=>sessionStorage),
+    storage:createJSONStorage(()=>draftStorage),
     partialize: s => ({taskDrafts:s.taskDrafts,tspDrafts:s.tspDrafts}),
   })
 );

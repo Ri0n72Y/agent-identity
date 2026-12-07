@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Checkbox, Dialog, Field, FieldGroup, FieldLabel, 
 import { TurnCard, turnOrigin } from './records.tsx';
 import { useMemoryStore, taskView, activeTurnId } from './store.ts';
 import type { TaskMode, TaskDraft, TspDraft } from './store.ts';
+import { useDraftStorageFailed } from './draft-storage.ts';
 
 const modeLabels: Record<TaskMode,string> = { recent:'摘要与新增经历', history:'完整劳动记录', audit:'摘要与全部来源（审计）' };
 
@@ -17,11 +18,17 @@ function CopyJson({value}:{value:unknown}) {
   }}>{message}</Button>;
 }
 
+/** @summary Report the degraded draft storage without implying database failure. */
+export function DraftStorageNotice() {
+  const failed=useDraftStorageFailed();
+  return failed ? <Alert>浏览器草稿存储不可用。本页仍可编辑和保存正式记录；未提交的修改仅保留在内存中，刷新或关闭页面可能丢失草稿或恢复旧版本。请先保存再刷新。</Alert> : null;
+}
+
 /** @summary Open the common TSP panel in the sole workspace dialog. */
 export function TspDialog() {
   const pending=useMemoryStore(s=>s.pending);
   const close=useMemoryStore(s=>s.closeDetail);
-  return <Dialog title="TSP" busy={pending} onClose={close}><TspPanel /></Dialog>;
+  return <Dialog title="TSP" busy={pending} onClose={close}><DraftStorageNotice /><TspPanel /></Dialog>;
 }
 
 /** @summary Connect the standalone or inline TSP editor to the same Zustand record and draft. */
@@ -74,6 +81,7 @@ export function TaskDialog() {
   const task=s.task ? taskView(s.task,s.turns,s.mode) : null;
   const canEdit=s.mode==='recent' && task?.summary!==undefined && task.summarized!==undefined && task.new!==undefined;
   return <Dialog title="Task" className="task-dialog" busy={s.pending} onClose={s.closeDetail}>
+    <DraftStorageNotice />
     <p className="record-id">{id}</p>
     <div className="stack">
       <Field className="short-filter"><FieldLabel htmlFor="task-mode">读取范围</FieldLabel>

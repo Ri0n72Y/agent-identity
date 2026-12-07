@@ -3,7 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 're
 import type { ReactNode } from 'react';
 import { Button } from './components.tsx';
 import { TspPage, TaskPage, ShortPage } from './pages.tsx';
-import { TaskDialog, TspDialog } from './detail.tsx';
+import { TaskDialog, TspDialog, DraftStorageNotice } from './detail.tsx';
 import { DebugTerminal } from './terminal.tsx';
 import { useMemoryStore } from './store.ts';
 import './styles.css';
@@ -26,6 +26,7 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
   const open = useMemoryStore(s => s.openDetail);
   const reload = useMemoryStore(s => s.refreshMemory);
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
+    {!debugOnly && !detail && <DraftStorageNotice />}
     <Routes>
       {debugOnly ? <>
         <Route path="/debug" element={<DebugTerminal />} />
