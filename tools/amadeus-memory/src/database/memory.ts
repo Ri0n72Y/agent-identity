@@ -157,7 +157,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
         log('task.read.complete', { taskId, summarized: record.summarized.length, new: record.new.length });
         if (parsed.data.view === 'index') return record;
         const turns = new Map<string, StoredTurn>();
-        let bytes = 0;
+        let bytes = Buffer.byteLength(JSON.stringify(record));
         for (const ids of batches(record.new, 10)) {
           for (const row of await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
             const turn = decodeTurn(row);

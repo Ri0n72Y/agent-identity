@@ -34,7 +34,9 @@ test('Overlapping task summaries stay independently visible; event time is not d
   assert.match(output,/TASK RESULT/);
   assert.match(output,/SECOND TASK/);
   assert.match(output,/Unknown event time/);
-  assert.doesNotMatch(output,/RA
+  assert.doesNotMatch(output,/RAW C/);
+});
+
 test('Uncompressed and partly compressed Tasks expand new TSP text without duplicating raw references', () => {
   const turn = { ...b, sessionId: 's', turn: 2, source: null, summary: 'NEW EXPERIENCE' };
   const id = task.ref.id;

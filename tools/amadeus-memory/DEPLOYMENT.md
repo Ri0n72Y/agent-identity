@@ -1,6 +1,6 @@
 # SurrealDB migration and Docker deployment (draft)
 
-The production entry point now uses SurrealDB 4.0.2 / SurrealKV. This is a single-node, single application writer deployment, not a HA cluster. The original filesystem services are retained only for legacy tests and rollback/reference, not used by start.ts. No new dependency. The Short Memory extension adds three tools while preserving the original six contracts. See [SHORT-MEMORY.md](SHORT-MEMORY.md). The HTTP RPC client uses bound JSON values, a 15-second timeout, no redirects or retries. TSP record IDs are original decimal Snowflakes, with an internal padded decimal orderKey; Task UUIDs and references are unchanged. The dedicated DB uses root credentials for schema initialization in this first private deployment; do not share this server with other applications. A scoped runtime account and separated schema bootstrap should precede a shared or multi-tenant deployment.
+The production entry point now uses SurrealDB 4.0.2 / SurrealKV. This is a single-node, single application writer deployment, not a HA cluster. The original filesystem services are retained only for legacy tests and rollback/reference, not used by start.ts. No new dependency. The Short Memory extension adds three tools; Task set/get/list now use summarized/new instead of sources. Publish updated Sites only at cutover. See [SHORT-MEMORY.md](SHORT-MEMORY.md). The HTTP RPC client uses bound JSON values, a 15-second timeout, no redirects or retries. TSP record IDs are original decimal Snowflakes, with an internal padded decimal orderKey; Task UUIDs and references are unchanged. The dedicated DB uses root credentials for schema initialization in this first private deployment; do not share this server with other applications. A scoped runtime account and separated schema bootstrap should precede a shared or multi-tenant deployment.
 
 ## Prepare
 
@@ -17,7 +17,7 @@ docker compose ps
 
 ## Import (application stopped)
 
-Set the absolute host path to the backup's FS_ROOT. Bind it read-only. The migration preflights all source files, checks source IDs, imports TSPs before Task Summaries and never overwrites conflicting records. It is repeatable when destination records are identical. A failure can leave a partial import; fix the cause, rerun against the same stopped destination, or restore a clean destination. Do not start the application until import succeeds. No destructive cleanup is automatic.
+Set the absolute host path to the backup's FS_ROOT. Bind it read-only. The migration preflights all source files, checks source IDs, imports TSPs before Tasks, converts legacy sources into summarized with new:[], preserves UUID and text, and never overwrites conflicting records. If an older draft SurrealDB volume already contains non-disposable data, export it and arrange migration before upgrade; this importer targets canonical legacy FS backups, not old draft database tables. It is repeatable when destination records are identical. A failure can leave a partial import; fix the cause, rerun against the same stopped destination, or restore a clean destination. Do not start the application until import succeeds. No destructive cleanup is automatic.
 
 ```sh
 docker compose stop memory

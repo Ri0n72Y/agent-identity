@@ -66,7 +66,7 @@ export function createTaskSummaryService(fs: FileSystemService, tsp: TspService)
       log('task.read.complete', { path, bytes: Buffer.byteLength(text, 'utf8'), sources: taskRefs(record).length });
       if (query.data.view === 'index') return record;
       const newRecords = [];
-      let bytes = 0;
+      let bytes = Buffer.byteLength(JSON.stringify(record));
       for (const turnId of record.new) {
         const turn = (await tsp.get({ turnId }, log)).records[0];
         if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');

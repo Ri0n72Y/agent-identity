@@ -80,8 +80,11 @@ export function createCatalog(db: Database) {
         tasks.set(task.taskId, task);
       }
     }
-    // Expand only unsummarized text, plus explicitly selected raw turns.
-    const rawIds = [...new Set([...refs.filter(r => r.type === 'tsp').map(r => r.id),
+    // Task references already represent their entire membership. Avoid fetching
+    // raw text that would be suppressed by the same view.
+    const covered = new Set([...tasks.values()].flatMap(taskRefs));
+    const visible = refs.filter(ref => ref.type !== 'tsp' || !covered.has(ref.id));
+    const rawIds = [...new Set([...visible.filter(r => r.type === 'tsp').map(r => r.id),
       ...[...tasks.values()].flatMap(task => task.new)])];
     for (const ids of batches(rawIds, 10)) {
       for (const row of await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
@@ -94,7 +97,7 @@ export function createCatalog(db: Database) {
         const origin = originSchema.parse(row); origins.set(origin.turnId, origin);
       }
     }
-    return refs.map(ref => {
+    return visible.map(ref => {
       if (ref.type === 'tsp') {
         const turn = turns.get(ref.id);
         if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');

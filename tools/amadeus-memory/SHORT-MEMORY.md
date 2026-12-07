@@ -1,45 +1,50 @@
-# Short Memory v0.1 — rolling reference index
+# Task and Short Memory — lazy memory organization
 
-Scope: one user's recent experiences, not task-board state. TSP and Task Summary remain the authoritative texts. Short Memory stores only a single current index in SurrealDB:
+Task is a collection of labor experiences, not a task-board item or a required summary. Persist a single record per Task:
 
 ```json
-{"revision":0,"throughTurnId":null,"entries":[{"type":"tsp","id":"4194304"},{"type":"task","id":"00000000-0000-4000-8000-000000000001"}]}
+{"taskId":"00000000-0000-4000-8000-000000000001","summary":null,"summarized":[],"new":["4194304"]}
 ```
 
-The example IDs are illustrative, not valid existing references. Revision prevents stale index replacement in the single-application-writer architecture. One designated Agent owns Short Memory maintenance and edits to Task Summaries referenced by it; other Agents may write TSPs and create unrelated Tasks, but must not concurrently edit the maintainer's Tasks or index. This is an operational constraint, not an identity/authorization mechanism; shared bearer keys cannot enforce it. throughTurnId is the last explicitly processed allocation ID; it is not a timestamp or a claim that all earlier history belongs in memory. Null means no batch has been processed. Entries are unique typed references, max 200, chosen by the Agent; no stored duplicate prose, no TTL or deletion of underlying records.
+IDs are illustrative. Both arrays are disjoint and unique, at least one reference is required; summary is null exactly when summarized is empty. Only references and the last summary are persisted. No fixed source-count limit; the existing 1 MiB record cap remains. TSPs remain independent facts. Different Tasks may overlap. An Agent may append new IDs without changing existing summary, compress only when useful (move covered IDs to summarized), or reorganize membership and reset the summary when a prior compression no longer fits. Use the same UUID for replacement. The service does not infer task membership, mark summaries stale, automatically summarize or re-write Task records after TSP changes.
+
+Short Memory is a separate current reference index:
+
+```json
+{"revision":0,"throughTurnId":null,"entries":[{"type":"task","id":"00000000-0000-4000-8000-000000000001"}]}
+```
+
+No duplicate prose. Revision prevents accidental stale index replacement; throughTurnId is the last explicitly processed allocation ID, not event time. One designated Agent maintains Short Memory; each Task has a single responsible writer by operational convention, not enforced per-Agent authorization. No cross-request locks or multi-writer guarantees. These rules do not prohibit multiple Agents from writing independent TSPs or Tasks.
 
 ## API
 
-All endpoints require the existing API bearer key. Existing six tools remain compatible; get_prompt now also accepts short_memory. Add the three new tools as described in sites-prompt.md.
+All routes use the existing bearer key. Nine tools, same route names; the Task input/output contract changes from sources to summarized/new, so update Sites at cutover (see sites-prompt.md).
 
-| HTTP | Tool | Input / output |
+| HTTP | Tool | Contract |
 | --- | --- | --- |
-| POST /short-memory/get | get_short_memory | {view?:project/time/index,pendingLimit?:1–20}; returns revision, throughTurnId, entries, optional Markdown document, pending:{records,more}, needsRefreshTaskIds:string[] |
+| POST /task-summary/set | set_task_summary | {taskId?,summary,summarized,new}; complete replacement, returns {ok:true,taskId} |
+| POST /task-summary/get | get_task_summary | {taskId,view?:expanded/index}; record plus newRecords in expanded (default), no expansion for index |
+| POST /task-summary/list | list_task_summary | {afterTaskId?,limit?}; canonical records, nextAfterTaskId |
+| POST /short-memory/get | get_short_memory | {view?:project/time/index,pendingLimit?:1–20}; index, optional Markdown document, pending:{records,more} |
 | POST /short-memory/set | set_short_memory | {revision,throughTurnId,entries}; returns {ok:true,revision:newRevision} |
-| POST /task-summary/list | list_task_summary | {afterTaskId?,limit?,needsRefreshOnly?}; records (each includes needsRefresh) and nextAfterTaskId (lexical UUID order) |
 
-Get defaults to project grouping, pendingLimit 20. Index view omits the rendered document for recovery from oversized views. Pending batch is bounded by 20 records and 4 MiB of serialized data, ordered by allocation ID ascending, not by event time. Set can advance only to one of the next 20 bounded pending records; the Agent explicitly decides what to retain or omit. A 409 means reload/reconcile; missing reference is 422. Max index 200 refs and rendered text 4 MiB; reduce old refs when necessary. These are initial operational bounds, not semantic definitions of recent history.
+Task writes validate all referenced IDs, including both lists, but do not load their text. Expanded Task reads only new source records (4 MiB budget; use index and get_tsp if oversized). List reads only Task records. Short Memory resolves selected Tasks and their new text, and independent TSPs; summarized sources contribute only reference and metadata. Raw TSP references already represented by a selected Task are suppressed from presentation, not removed from index. A Task can span projects and is grouped once under its combined project label. Sort by latest known event time, mark unknown times/projects, use allocation IDs only as tie-breakers. No model calls. Reads do not alter either index.
 
-The read path bulk-resolves selected TSP and Task Summary references, derives Task project(s) and latest known event time from sources, marks unknown times/projects, groups and sorts without LLM. Unknown event times stay unknown; numeric Turn IDs only break ties. Selected Task sources suppress duplicate raw TSP display only when the Task does not need review; raw references remain intact. Different Tasks may share sources. A Task spanning projects is grouped once under its combined project label. No copied summary or metadata is stored in Short Memory.
+Pending batch: 20 records or 4 MiB of serialized data, in allocation ID ascending order. Cursor may remain unchanged or advance to an ID in the next bounded batch; stale revision or invalid cursor is 409. Missing references are 422. Index max 200 entries and rendered Markdown max 4 MiB are initial operational limits, not semantic memory definitions. Index-only reads permit recovery from oversized expanded views. Index writes check identity existence only, not expanded text size. Stored sources cannot be deleted by this API.
 
-## Rolling procedure
+## Maintenance
 
-1. Read get_prompt({name:"short_memory"}), current Short Memory and pending TSPs.
-2. Use actual context and source records to decide Task boundaries. Update an existing task UUID via set_task_summary; split/merge by changing sources and creating other UUIDs when appropriate. Discover tasks via list_task_summary; no hard deletion of old tasks.
-3. Submit a new index with the observed revision and the last processed pending ID. Remove obsolete index references, not facts. Repeat only when needed.
-4. Referenced TSP text and source metadata are read live; Task Summary prose is not recomputed automatically. A changed TSP summary atomically marks all referencing Tasks as needsRefresh, including ones outside the current index. Imported summaries and records without the internal flag require review because original compression inputs are not known. get_short_memory exposes needsRefreshTaskIds in all views and labels affected prose; list_task_summary({needsRefreshOnly:true}) discovers affected Tasks globally. Retrieve their current source records, reconsider the summary, then explicitly save it via set_task_summary to clear the flag (or remove its index reference if obsolete). This save asserts the caller has reconsidered current sources; the flag does not prove semantic correctness, and a concurrent source edit before the save may require re-evaluation. Metadata-only edits do not set the flag. The existing get_task_summary response remains the original three-field historical summary; maintenance status is available in the list and Short Memory views, not a fourth field in the Task Summary protocol. The pending cursor still tracks newly allocated IDs, not mutations. Task and index writes are separate; if the index write fails, the saved Task remains discoverable. No automatic scheduler/model calls, multi-writer coordination or cross-document atomic regrouping claimed.
+Use get_prompt(task_summary/short_memory). Choose which new experiences to keep in the current Short Memory, and organize Tasks without requiring a new summary. Compress on demand, read actual sources when needed. A source correction is not a new allocation event; old summary remains a historical compression until explicitly reconsidered. No invalidation flag, cascading transaction or automatic re-generation. Task and index updates are separate, retry neither an uncertain write nor a stale revision blindly. Remove old index references without deleting facts. Existing Task Summary JSON files with sources are converted on import to summarized:sources, new:[], preserving UUID and summary. Previous draft SurrealDB schemas were not deployed by this PR; if an older draft database contains non-disposable data, export and plan its migration before upgrading, rather than clearing the volume.
 
-## Management panel
+## Panel and acceptance
 
-Visit http://127.0.0.1:3183/ using an SSH local forward for a remote server. Username admin, independent ADMIN_PASSWORD (at least 16 characters). Only loopback-published port, exact Host/Origin guard, HTTP Basic auth, no public tunnel, no credentials in JS or local storage. The three memory tabs are read-only: TSP List filters by project/source/session/date, Task Memory lists tasks and opens source turns, Short Memory displays project/time/raw index and pending records. DEBUG Terminal is at /debug. Mutations are through authenticated Agent API; no UI editing/deletion or automatic semantic maintenance yet.
+Private read-only panel at http://127.0.0.1:3183/ (SSH local forward if remote), admin / independent ADMIN_PASSWORD. No public tunnel. TSP List filters, Task Memory displays summarized/new counts and opens either group's source TSP, Short Memory renders project/time/index and pending. DEBUG at /debug.
 
-## Acceptance
-
-Use a separate empty test Compose volume and no production tunnel. Stop any service using the same host ports first, or use an isolated host. Never run the singleton-changing check against production.
+Run only against a fresh isolated Compose database, no production tunnel (avoid host port conflicts):
 
 ```sh
 docker compose -p amadeus-short-test up -d --build --wait
 docker compose -p amadeus-short-test exec memory node src/check-short.ts --disposable
 ```
 
-The check refuses a nonempty memory database. It covers rolling, overlap, split, live corrections, review marker discovery and clearing, cursor/revision conflicts, missing references, task pagination, private panel authentication and read routes. Run the ordinary API acceptance separately afterward if desired. Check UI visually on host/SSH forward. Restart the test instance and read the same index and records to verify persistence. Unit tests in tests/short-memory.test.ts exercise deterministic grouping/deduplication with no database. All database and browser integration remains target-host acceptance until executed.
+The check refuses nonempty memory. It exercises uncompressed creation, accumulation, partial compression, live new text, full compression, split, deduplication, invalid references, cursor/revision conflicts, list pagination and private panel reads. Run the ordinary API check, migration/restart and backup/restore acceptance separately; visual panel acceptance is the owner's task.

@@ -24,6 +24,9 @@ const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', 
 const c = (await call('/tsp/write', { sessionId: first.sessionId, turn: 3, summary: 'THIRD RAW' })).turnId;
 const taskId = (await call('/task-summary/set', { summary: null, summarized: [], new: [a] })).taskId;
 assert.deepEqual((await call('/task-summary/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a]);
+await call('/task-summary/set',{taskId,summary:null,summarized:[],new:[a,b]});
+assert.equal((await call('/task-summary/get',{taskId,view:'index'})).summary,null);
+assert.deepEqual((await call('/task-summary/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a,b]);
 await call('/task-summary/set',{taskId,summary:'TASK RESULT',summarized:[a],new:[b]});
 const partial = await call('/task-summary/get',{taskId});
 assert.equal(partial.summary,'TASK RESULT');
