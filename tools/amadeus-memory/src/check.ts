@@ -41,7 +41,8 @@ async function check(remote?: string) {
     return response.data;
   }
   const sessionId = 'check-' + randomUUID();
-  const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。' };
+  const metadata = { source: 'acceptance', project: sessionId, timestamp: '2026-12-07T07:49:00.000Z' };
+  const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。', ...metadata };
   const absolute = join(config.root, 'tsp', 'turn-summary', Buffer.from(sessionId, 'utf8').toString('hex'), '7.json');
   const turnId = (await call('/tsp/write', record)).turnId;
   const stored = { ...record, turnId };
@@ -50,15 +51,18 @@ async function check(remote?: string) {
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [stored]);
   const next = { ...record, turn: 10, summary: '我记录了下一轮。' };
   const nextStored = { ...next, turnId: (await call('/tsp/write', next)).turnId };
-  const revised = { ...record, summary: '我修订了第七轮。' };
+  const revised = { sessionId, turn: 7, summary: '我修订了第七轮。' };
   assert.equal((await call('/tsp/write', revised)).turnId, turnId);
-  const revisedStored = { ...revised, turnId };
+  const revisedStored = { ...revised, ...metadata, turnId };
   assert.deepEqual(JSON.parse(await readFile(absolute, 'utf8')), revisedStored);
   assert.deepEqual(await call('/tsp/get', { sessionId }), { records: [revisedStored, nextStored], nextBeforeTurn: null });
   assert.deepEqual(await call('/tsp/get', { sessionId, limit: 1 }), { records: [nextStored], nextBeforeTurn: 10 });
   assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
   assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
-  console.log('PASS: real TSP JSON round-trip, stable IDs, replacement, ordering and pagination: ' + sessionId);
+  const filtered = await call('/tsp/get', { project: sessionId, source: 'acceptance', from: metadata.timestamp, limit: 1 });
+  assert.deepEqual(filtered, { records: [nextStored], nextBeforeTurn: null, nextBeforeTurnId: nextStored.turnId });
+  assert.deepEqual((await call('/tsp/get', { project: sessionId, beforeTurnId: filtered.nextBeforeTurnId })).records, [revisedStored]);
+  console.log('PASS: real TSP JSON round-trip, stable IDs, metadata preservation and filtered pagination: ' + sessionId);
   const prompt = await call('/prompt/get', { name: 'task_summary' });
   assert.deepEqual(prompt, {
     name: 'task_summary',

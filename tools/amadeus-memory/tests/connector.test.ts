@@ -15,6 +15,7 @@ import type { DebugLog } from '../src/debug.ts';
 import { createAdminApp } from '../src/admin/app.ts';
 
 const key = 'test-key-'.repeat(4);
+const unknownMetadata = { source: null, project: null, timestamp: null };
 
 async function fixture(t: TestContext, log?: DebugLog) {
   const dir = await mkdtemp(join(tmpdir(), 'memory-'));
@@ -45,12 +46,12 @@ test('TSP preserves source fields, stable Turn IDs and paginated numeric order',
   const record = { sessionId, turn: 2, summary: '我记录了第二轮。' };
   const next = { sessionId, turn: 10, summary: '我记录了第十轮。' };
   const other = { sessionId: 'other', turn: 2, summary: '独立会话' };
-  const nextStored = { ...next, turnId: (await call('/tsp/write', next)).turnId };
+  const nextStored = { ...unknownMetadata, ...next, turnId: (await call('/tsp/write', next)).turnId };
   const recordId = (await call('/tsp/write', record)).turnId;
-  const otherStored = { ...other, turnId: (await call('/tsp/write', other)).turnId };
+  const otherStored = { ...unknownMetadata, ...other, turnId: (await call('/tsp/write', other)).turnId };
   const revisedInput = { ...record, summary: '修订' };
   assert.equal((await call('/tsp/write', revisedInput)).turnId, recordId);
-  const revised = { ...revisedInput, turnId: recordId };
+  const revised = { ...unknownMetadata, ...revisedInput, turnId: recordId };
   assert.ok(isTurnId(recordId));
   assert.equal(new Set([recordId, nextStored.turnId, otherStored.turnId]).size, 3);
   assert.deepEqual(await call('/tsp/get', { turnId: recordId }), { records: [revised], nextBeforeTurn: null });
@@ -132,7 +133,7 @@ test('HTTP diagnostics correlate real persistence, reads and rejection without l
   const requestId = written.headers.get('X-Request-Id');
   assert.ok(requestId);
   const { turnId } = await written.json();
-  assert.deepEqual(JSON.parse(await readFile(join(root, path), 'utf8')), { ...record, turnId });
+  assert.deepEqual(JSON.parse(await readFile(join(root, path), 'utf8')), { ...unknownMetadata, ...record, turnId });
   const writtenEvents = events.filter(e => e.fields?.requestId === requestId);
   assert.ok(writtenEvents.some(e => e.event === 'tsp.write.complete' && e.fields?.path === path));
   assert.ok(writtenEvents.some(e => e.event === 'http.response' && e.fields?.status === 200));
@@ -187,10 +188,16 @@ test('Legacy TSPs receive stable Snowflake IDs, preserve text, and survive resta
   const original = { sessionId: 'legacy', turn: 7, summary: 'original text' };
   await fs.mkdir('tsp/turn-summary/6c6567616379');
   await fs.write('tsp/turn-summary/6c6567616379/7.json', JSON.stringify(original));
+  const existingId = (10n << 22n).toString();
+  const oldIdentified = { ...original, turn: 8, turnId: existingId };
+  await fs.write('tsp/turn-summary/6c6567616379/8.json', JSON.stringify(oldIdentified));
   const tsp = await createTspService(fs);
   const first = (await tsp.get({ sessionId: 'legacy', turn: 7 })).records[0];
+  assert.deepEqual((await tsp.get({ turnId: existingId })).records, [{ ...unknownMetadata, ...oldIdentified }]);
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'tsp/turn-summary/6c6567616379/8.json'), 'utf8')),
+    { ...unknownMetadata, ...oldIdentified });
   assert.ok(isTurnId(first.turnId));
-  assert.deepEqual(first, { ...original, turnId: first.turnId });
+  assert.deepEqual(first, { ...unknownMetadata, ...original, turnId: first.turnId });
   const reopened = await createTspService(await createFileSystem(root));
   assert.deepEqual((await reopened.get({ turnId: first.turnId })).records, [first]);
   assert.equal(await reopened.write({ ...original, summary: 'revised' }), first.turnId);
@@ -232,8 +239,8 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   assert.equal((await post('/task-summary/get', { taskId }, false)).status, 401);
   assert.equal((await post('/task-summary/get', { taskId: '00000000-0000-4000-8000-000000000001' })).status, 404);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
-  assert.deepEqual((await call('/tsp/get', { turnId: aId })).records, [{ ...a, turnId: aId }]);
-  assert.deepEqual((await call('/tsp/get', { turnId: bId })).records, [{ ...b, turnId: bId }]);
+  assert.deepEqual((await call('/tsp/get', { turnId: aId })).records, [{ ...unknownMetadata, ...a, turnId: aId }]);
+  assert.deepEqual((await call('/tsp/get', { turnId: bId })).records, [{ ...unknownMetadata, ...b, turnId: bId }]);
   await writeFile(path, JSON.stringify({ ...revised, taskId: '00000000-0000-4000-8000-000000000001' }));
   assert.equal((await post('/task-summary/get', { taskId })).status, 500);
 });
@@ -247,4 +254,40 @@ test('The standard Task Summary prompt is available only through its fixed authe
   assert.equal((await post('/prompt/get', { name: '../dist/runtime/connector.env' })).status, 400);
   assert.equal((await post('/prompt/get', { name: 'task_summary' }, false)).status, 401);
   assert.equal((await post('/task-summary/write', {})).status, 404);
+});
+
+test('TSP metadata survives old writes and restart, supports filtered recovery, and never fabricates event time', async t => {
+  const { root, call, post } = await fixture(t);
+  const base = { sessionId: 'origin-a', turn: 1, summary: 'first' };
+  const metadata = { source: 'chatgpt', project: 'Amadeus', timestamp: '2026-12-07T15:49:00+08:00' };
+  const id = (await call('/tsp/write', { ...base, ...metadata })).turnId;
+  const expected = { ...base, ...metadata, timestamp: '2026-12-07T07:49:00.000Z', turnId: id };
+  assert.deepEqual((await call('/tsp/get', { turnId: id })).records, [expected]);
+  const revised = { ...base, summary: 'revised' };
+  assert.equal((await call('/tsp/write', revised)).turnId, id);
+  assert.deepEqual((await call('/tsp/get', { turnId: id })).records, [{ ...expected, ...revised }]);
+  assert.equal((await post('/tsp/write', { ...base, source: 'dsh' })).status, 409);
+  assert.equal((await post('/tsp/write', { ...base, timestamp: '2026-12-07T15:49:00' })).status, 400);
+  const second = { sessionId: 'origin-b', turn: 1, summary: 'second', source: 'dsh', project: 'Amadeus', timestamp: '2026-12-08T00:00:00Z' };
+  const secondId = (await call('/tsp/write', second)).turnId;
+  const unknown = { sessionId: 'origin-c', turn: 1, summary: 'unknown', project: 'Amadeus' };
+  const unknownId = (await call('/tsp/write', unknown)).turnId;
+  await call('/tsp/write', { sessionId: 'outside', turn: 1, summary: 'unrelated', project: 'Other', source: 'chatgpt' });
+  const page = await call('/tsp/get', { project: 'Amadeus', limit: 1 });
+  assert.equal(page.records[0].turnId, unknownId);
+  assert.equal(page.records[0].timestamp, null);
+  assert.equal(page.nextBeforeTurnId, unknownId);
+  const older = await call('/tsp/get', { project: 'Amadeus', beforeTurnId: page.nextBeforeTurnId, limit: 2 });
+  assert.deepEqual(older.records.map((r: { turnId: string }) => r.turnId), [id, secondId]);
+  assert.equal(older.nextBeforeTurnId, null);
+  const timeQuery = { project: 'Amadeus', from: '2026-12-07T07:49:00Z', to: '2026-12-08T00:00:00Z' };
+  assert.deepEqual((await call('/tsp/get', timeQuery)).records, [{ ...expected, ...revised }]);
+  assert.deepEqual((await call('/tsp/get', { source: 'dsh', project: 'Amadeus' })).records.map((r: { turnId: string }) => r.turnId), [secondId]);
+  assert.equal((await post('/tsp/get', { from: '2026-12-08T00:00:00Z', to: '2026-12-07T00:00:00Z' })).status, 400);
+  assert.equal((await post('/tsp/get', { limit: 1 })).status, 400);
+  const reopened = await createTspService(await createFileSystem(root));
+  assert.deepEqual((await reopened.get(timeQuery)).records, [{ ...expected, ...revised }]);
+  const backfilled = { ...unknown, source: 'chatgpt', timestamp: '2026-12-09T00:00:00Z' };
+  assert.equal(await reopened.write(backfilled), unknownId);
+  assert.deepEqual((await reopened.get({ source: 'chatgpt', project: 'Amadeus' })).records.map(r => r.turnId), [id, unknownId]);
 });

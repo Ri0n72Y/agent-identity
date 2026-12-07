@@ -2,7 +2,7 @@
 
 Amadeus Memory is a harness-independent memory and continuity service in development. A private ChatGPT Sites MCP plugin calls its local HTTP service via Cloudflare Tunnel, with bearer authentication and optional Cloudflare Access. The service uses Hono, Zod, native Node filesystem and Axios for acceptance checks. The filesystem service is injected into the HTTP application; the configured storage directory is independent of the application code.
 
-No local MCP SDK, mcpo, Python, Git writes or Docker configuration. A separate local-only read-only diagnostics UI is included. Start with disposable data only. Ordinary Chat has successfully invoked the Sites probe and reached the local /health endpoint over the tunnel (HTTP 200). TSP write/get contracts are implemented against the three-field record in dsh-tsp PR #29. Generic file HTTP routes have been removed; filesystem operations are internal. The local TSP extension adds independent Turn IDs; Task Summary v0.1 is experimental. Other memory contracts remain undefined. Runtime checks remain acceptance gates.
+No local MCP SDK, mcpo, Python, Git writes or Docker configuration. A separate local-only read-only diagnostics UI is included. Start with disposable data only. Ordinary Chat has successfully invoked the Sites probe and reached the local /health endpoint over the tunnel (HTTP 200). TSP write/get contracts are implemented against the three-field record in dsh-tsp PR #29. Generic file HTTP routes have been removed; filesystem operations are internal. The local TSP extension adds independent Turn IDs and source metadata; Task Summary v0.1 is experimental. Other memory contracts remain undefined. Runtime checks remain acceptance gates.
 
 ## Rename migration (from tools/local-connector)
 
@@ -70,12 +70,12 @@ All endpoints require Authorization: Bearer LOCAL_API_KEY. JSON requests and res
 | Method and route | Arguments | Success |
 | --- | --- | --- |
 | GET /health | none | {ok:true} |
-| POST /tsp/write | sessionId,turn,summary | {ok:true,turnId:string} |
+| POST /tsp/write | sessionId,turn,summary, optional source/project/timestamp | {ok:true,turnId:string} |
 | POST /tsp/get | turnId | {records:[record],nextBeforeTurn:null} |
 | POST /tsp/get | sessionId,turn | {records:[record],nextBeforeTurn:null} |
 | POST /tsp/get | sessionId, optional beforeTurn, optional limit | {records:[record,...],nextBeforeTurn:number or null} |
 
-The TSP write input preserves three fields, matching [DSH TSP PR #29](https://github.com/Ri0n72Y/agent-identity/pull/29):
+The required TSP write input preserves three fields, matching [DSH TSP PR #29](https://github.com/Ri0n72Y/agent-identity/pull/29):
 
 ```json
 {"sessionId":"example-session","turn":7,"summary":"我根据用户的请求完成了……"}
@@ -83,7 +83,7 @@ The TSP write input preserves three fields, matching [DSH TSP PR #29](https://gi
 
 The caller supplies a stable, globally unique Session ID (use the real Harness ID if available) and positive safe-integer turn number. A normal Chat tool does not automatically receive those identifiers; use an explicit, stable caller-supplied ID and turn number if the platform does not expose them. Never fabricate a native Session identity or pretend a manually assigned turn is the native sequence. A summary describes one completed turn in first person: user request, actual tools and results, failed attempts and concise causes, and the final response or deliverable. Earlier turns are context, not part of the selected turn. No server-side model call or automatic triggering.
 
-Write creates or replaces exactly that Session/turn. The local stored/read record adds turnId, an independent decimal-string Snowflake allocated by the service. Replacement preserves it. Records remain under FS_ROOT/tsp/turn-summary/<UTF-8-hex-session-id>/<turn>.json; the DSH plugin protocol itself is unchanged. No automatic retry. A single record is limited to 1 MiB serialized JSON; Session IDs must be nonblank, well-formed Unicode and at most 120 UTF-8 bytes. These are local transport/storage constraints, not new TSP fields.
+Write creates or replaces exactly that Session/turn. The local stored/read record adds turnId, an independent decimal-string Snowflake allocated by the service, plus nullable source, project and timestamp. Replacement preserves it. Records remain under FS_ROOT/tsp/turn-summary/<UTF-8-hex-session-id>/<turn>.json; the DSH plugin protocol itself is unchanged. No automatic retry. A single record is limited to 1 MiB serialized JSON; Session IDs must be nonblank, well-formed Unicode and at most 120 UTF-8 bytes. These are local transport/storage constraints, not new TSP fields.
 
 Get with turnId alone or sessionId plus turn returns that record or HTTP 404. Without turn, returns the most recent up to limit (default 10, max 20), ordered oldest to newest, with a roughly 4 MiB record payload budget. For an older page pass nextBeforeTurn as beforeTurn (exclusive); null means no more older records. Missing sessions return an empty page. The existing filesystem listing is bounded at 1000 entries; larger directories return HTTP 409 for page queries rather than silently returning an incorrect latest page. Exact reads remain available. Malformed or mismatched persisted records fail rather than being silently skipped.
 
@@ -93,7 +93,22 @@ A bearer key grants access to all configured TSP sessions; Session ID is not an 
 
 Local Turn IDs are Snowflake-style decimal strings (41-bit timestamp since 2020-01-01 UTC, 10 worker bits fixed to zero, 12 sequence bits). Use strings across JSON/MCP, never JS numbers. IDs are independent of session and turn number, and remain stable on re-summary. A single service process owns the storage root; do not run another writer on the same root. This is not a distributed Snowflake service.
 
-Startup scans the existing TSP files, checks stored identities and duplicate IDs, reconstructs an in-memory ID index and its high-water mark, then assigns IDs to old three-field records using atomic per-file replacement. Existing Session/turn paths and original fields are unchanged. Stop the old process and back up FS_ROOT before upgrading. Interrupted migration resumes on next start without reassigning IDs already written. A truncated startup listing or malformed record fails closed; this file-based experiment uses the existing 1000-entry listing bound. Records must not be edited externally while the service runs. Snowflake time represents allocation/migration time, NOT historical event time. Rollback and sequence exhaustion advance logical time; restart uses the highest persisted ID. No new on-disk counter or secondary index.
+Startup scans the existing TSP files, checks stored identities and duplicate IDs, reconstructs an in-memory ID index and its high-water mark, then assigns IDs to old three-field records and fills missing metadata with null using atomic per-file replacement. Existing Session/turn paths and original fields are unchanged. Stop the old process and back up FS_ROOT before upgrading. Interrupted migration resumes on next start without reassigning IDs already written. A truncated startup listing or malformed record fails closed; this file-based experiment uses the existing 1000-entry listing bound. Records must not be edited externally while the service runs. Snowflake time represents allocation/migration time, NOT historical event time. Rollback and sequence exhaustion advance logical time; restart uses the highest persisted ID. No new on-disk counter or secondary index.
+
+## TSP source metadata
+
+A stored TSP adds three nullable fields to the independent turnId and existing Session/turn/summary:
+- source: original Harness, e.g. chatgpt or dsh (nonblank trimmed label, max 64 characters).
+- project: actual project name supplied by the Agent/caller (nonblank trimmed label, max 256 characters).
+- timestamp: original turn event time (use the user-message/turn-start time if actually observed; ISO 8601 with timezone, normalized to UTC milliseconds). Unknown historical times remain null. This is not server receipt time, file mtime, or Snowflake allocation time.
+
+POST /tsp/write accepts optional source, project and timestamp, each nullable. A new record stores null for unavailable values. Re-summarization preserves existing non-null metadata if the corresponding field is omitted/null. Explicit non-null project/timestamp may correct known facts. A different non-null source on the same Session/turn returns 409 rather than overwriting another Harness's turn. Session IDs must remain globally unique across Harnesses; namespace caller-assigned IDs when necessary. Metadata is not an authorization boundary. Do not invent source/project/time or native identifiers.
+
+Migration supports both original three-field files and four-field files with turnId. On startup, fill missing fields with null; preserve existing IDs, original summary, Session/turn and path. For previously reconstructed archives whose origin is known, backfill by writing the identical original summary and actual source/project/time to the original Session/turn; never guess timestamps. No automatic attribution from names or text, and no hard-coded personal archive IDs.
+
+POST /tsp/get additionally accepts a metadata filter object: source?, project?, from?, to?, beforeTurnId?, limit?. At least one of source/project/from/to is required; exact matching for labels, combined with AND. from is inclusive and to exclusive, both offset-aware ISO timestamps; from must precede to. Time filters exclude unknown timestamps. A bounded in-memory index built from existing records is updated on successful writes. Returns {records, nextBeforeTurn:null, nextBeforeTurnId:string|null}; records ordered by ID allocation (oldest-to-newest), NOT event time. Use nextBeforeTurnId as exclusive beforeTurnId with the same filters for older pages; sort actual known timestamps for time-oriented presentation. Existing exact and Session-page result shape is unchanged. No unfiltered global scan endpoint, separate persisted index, full-text search or semantic ranking.
+
+ChatGPT's documented tool-call _meta["openai/session"] is an anonymized conversation ID, not a raw conversation UUID. Sites should use it only when the caller omits sessionId and it is actually available; explicit historical Session IDs take precedence. Reject missing identity when neither is available. Project and original timestamp are caller-provided, not inferred from platform metadata; Sites does not silently stamp historical events. Actual exposure of the MCP metadata by this particular Site requires a published end-to-end probe. See [Plugins Reference](https://developers.openai.com/plugins/reference).
 
 ## Task Summary API (experimental v0.1)
 
