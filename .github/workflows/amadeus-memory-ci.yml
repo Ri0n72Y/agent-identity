@@ -7,6 +7,7 @@ on:
       - 'tools/amadeus-memory/prompts/**'
       - 'tools/amadeus-memory/package.json'
       - 'tools/amadeus-memory/pnpm-lock.yaml'
+      - 'tools/amadeus-memory/pnpm-workspace.yaml'
       - 'tools/amadeus-memory/tsconfig.json'
       - 'tools/amadeus-memory/Dockerfile'
       - '.github/workflows/amadeus-memory-ci.yml'
@@ -28,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
-      - run: npm install --global pnpm@10.30.0
+      - run: npm install --global pnpm@12.27.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build:admin
