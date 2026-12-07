@@ -45,3 +45,9 @@ dialog header { display:flex; justify-content:space-between; align-items:center;
 .ref { display:block; max-width:100%; text-align:left; margin:6px 0; overflow-wrap:anywhere; }
 .empty { padding:22px; border:1px dashed var(--line); border-radius:8px; color:var(--muted); }
 @media(max-width:750px) { body { grid-template-columns:1fr; } .sidebar { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); padding:12px; } .brand { padding:0 0 8px; } nav { display:flex; flex-wrap:wrap; gap:4px; } nav p,.private { display:none; } nav button,nav a { width:auto; margin:0; padding:6px 9px; } main { padding:20px 14px 32px; } .filters { padding:10px; } input { width:140px; } }
+
+.task-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.task-editor { border:1px solid var(--line); border-radius:8px; padding:12px; margin:12px 0; }
+.task-editor textarea { width:100%; font:inherit; color:inherit; background:#0c121a; border:1px solid var(--line); border-radius:6px; padding:10px; resize:vertical; }
+.task-source { display:flex; align-items:flex-start; gap:8px; margin:8px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.task-source input { width:auto; flex:none; }

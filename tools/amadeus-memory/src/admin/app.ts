@@ -7,8 +7,8 @@ import { zValidator } from '@hono/zod-validator';
 import { FileError } from '../filesystem/types.ts';
 import { debug, getDebugLogs } from '../debug.ts';
 import { getSchema } from '../tsp/protocol.ts';
-import { getTaskSummarySchema } from '../task-summary/protocol.ts';
-import { listTurnsSchema, listTasksSchema, getShortMemorySchema } from '../short-memory/protocol.ts';
+import { listTurnsSchema } from '../short-memory/protocol.ts';
+import { createMemoryRoutes } from '../memory-routes.ts';
 import type { TspService } from '../tsp/service.ts';
 import type { TaskSummaryService } from '../task-summary/service.ts';
 import type { ShortMemoryService } from '../short-memory/service.ts';
@@ -16,7 +16,7 @@ import type { Catalog } from '../database/catalog.ts';
 
 type MemoryPanel = { tsp: TspService; tasks: TaskSummaryService; short: ShortMemoryService; catalog: Catalog; password: string };
 
-// This app has its own loopback listener. Never mount it in the tunneled API app.
+// This app has its own private listener. Never mount the admin app in the tunneled API app.
 export async function createAdminApp(port: number, memory?: MemoryPanel) {
   const host = '127.0.0.1:' + port;
   const origin = 'http://' + host;
@@ -78,10 +78,8 @@ export async function createAdminApp(port: number, memory?: MemoryPanel) {
   });
   if (memory) {
     app.post('/memory/tsp/list', zValidator('json', listTurnsSchema), async c => c.json(await memory.catalog.listTurns(c.req.valid('json'))));
-    app.post('/memory/tsp/get', zValidator('json', getSchema), async c => c.json(await memory.tsp.get(c.req.valid('json'))));
-    app.post('/memory/task/list', zValidator('json', listTasksSchema), async c => c.json(await memory.catalog.listTasks(c.req.valid('json'))));
-    app.post('/memory/task/get', zValidator('json', getTaskSummarySchema), async c => c.json(await memory.tasks.get(c.req.valid('json'))));
-    app.post('/memory/short/get', zValidator('json', getShortMemorySchema), async c => c.json(await memory.short.get(c.req.valid('json'))));
+    app.post('/tsp/get', zValidator('json', getSchema), async c => c.json(await memory.tsp.get(c.req.valid('json'))));
+    app.route('/', createMemoryRoutes(memory.tasks, { short: memory.short, catalog: memory.catalog }));
   }
   return app;
 }

@@ -22,7 +22,7 @@
   }
   function report(text, error = false) { status.textContent = text; status.dataset.error = String(error); }
   async function call(path, args) {
-    const response = await fetch('/memory/' + path, {
+    const response = await fetch('/' + path, {
       method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(args),
       cache:'no-store', signal:AbortSignal.timeout(30000),
     });
@@ -40,7 +40,7 @@
   }
   function taskCard(record) {
     const card = el('article', undefined, 'record'), head = el('div', undefined, 'record-head');
-    head.append(el('span',record.taskId,'record-id'),btn('查看来源',()=>showDetail('task',record.taskId)));
+    head.append(el('span',record.taskId,'record-id'),btn('查看进展',()=>showDetail('task',record.taskId)));
     card.append(head,el('div',record.summarized.length+' 已摘要 · '+record.new.length+' 待摘要' ,'meta'),el('div',record.summary??'尚未生成摘要','summary preview'));
     return card;
   }
@@ -49,31 +49,69 @@
     header.append(el('h2',title),el('span',subtitle,'muted')); content.append(header);
   }
   function empty(text) { content.append(el('div',text,'empty')); }
-  async function showDetail(type,id) {
+  async function showDetail(type,id,projection = {}) {
     const seq = ++detailRequest;
     $('detail-title').textContent = type === 'task' ? 'Task' : 'TSP';
-    $('detail-body').replaceChildren(el('p','读取中…','muted'));
+    const body = $('detail-body');
+    body.replaceChildren(el('p','读取中…','muted'));
     if (!detail.open) detail.showModal();
+    const current = () => seq === detailRequest && detail.open;
     try {
-      const result = type === 'tsp' ? (await call('tsp/get',{turnId:id})).records[0] : await call('task/get',{taskId:id,view:'index'});
-      if (seq !== detailRequest || !detail.open) return;
+      const result = type === 'tsp' ? (await call('tsp/get',{turnId:id})).records[0] : await call('task/get',{taskId:id,...projection});
+      if (!current()) return;
       if (!result) throw new Error('记录不存在');
-      const body = $('detail-body');
       body.replaceChildren(el('div',id,'record-id'));
-      if (type === 'tsp') body.append(el('div',origin(result),'meta'),el('div','Session: '+result.sessionId,'meta'));
-      body.append(el('pre',result.summary??'尚未生成摘要'),btn('复制 JSON',async e=>{
-        const button = e.currentTarget;
+      if (type === 'tsp') {
+        body.append(el('div',origin(result),'meta'),el('div','Session: '+result.sessionId,'meta'),el('pre',result.summary));
+      } else {
+        const actions = el('div',undefined,'task-actions');
+        actions.append(
+          btn('摘要与新增经历',()=>showDetail('task',id)),
+          btn('完整劳动记录',()=>showDetail('task',id,{fields:['summarized','new'],includeTSP:true})),
+          btn('摘要与全部来源（审计）',()=>showDetail('task',id,{includeTSP:true}))
+        );
+        body.append(actions);
+        if ('summary' in result) body.append(el('h2','Summary'),el('pre',result.summary??'尚未生成摘要'));
+        for (const [field,label] of [['summarized','已摘要 TSP'],['new','待摘要 TSP']]) {
+          if (!(field in result)) continue;
+          body.append(el('h2',label+' ('+result[field].length+')'));
+          const records = result[field+'Records'];
+          if (records) records.forEach(record => body.append(turnCard(record,false)));
+          else result[field].forEach(turnId => body.append(btn(turnId,()=>showDetail('tsp',turnId),'ref')));
+        }
+        if ('summary' in result && 'summarized' in result && 'new' in result && result.newRecords) {
+          body.append(btn('手动整理 Summary',()=>{
+            const editor = el('div',undefined,'task-editor'), input = el('textarea');
+            input.value = result.summary??''; input.rows=7;
+            const selected = [];
+            editor.append(el('h2','更新摘要'),input,el('p','选择本次摘要实际覆盖的新增经历。未选中的经历仍保留在 new。','muted'));
+            for (const record of result.newRecords) {
+              const label=el('label',undefined,'task-source'), checkbox=el('input');
+              checkbox.type='checkbox'; checkbox.checked=false;
+              label.append(checkbox,el('span',record.turnId+' · '+record.summary));
+              editor.append(label); selected.push([record.turnId,checkbox]);
+            }
+            const message=el('p','','muted');
+            const save=btn('保存摘要',async()=>{
+              const summary=input.value.trim(), covered=selected.filter(([,box])=>box.checked).map(([id])=>id);
+              const summarized=[...result.summarized,...covered], pending=result.new.filter(id=>!covered.includes(id));
+              if (!summary || !summarized.length) { message.textContent='请输入摘要并选择实际覆盖的经历。'; return; }
+              save.disabled=true;
+              try {
+                await call('task/set',{taskId:id,summary,summarized,new:pending});
+                if(current()) { detail.close(); load(); }
+              } catch(e) { if(current()) { message.textContent='保存未确认：'+e.message+'。请重新读取 Task 后再决定是否重试。'; } }
+            });
+            editor.append(save,btn('取消',()=>editor.remove()),message);body.append(editor);
+          }));
+        }
+      }
+      body.append(btn('复制 JSON',async e=>{
+        const button=e.currentTarget;
         try { await navigator.clipboard.writeText(JSON.stringify(result,null,2)); button.textContent='已复制'; }
         catch { report('复制失败，请手动选择文本。',true); }
       }));
-      if(type==='task') {
-        for(const [label,ids] of [['已摘要 TSP',result.summarized],['待摘要 TSP',result.new]]) {
-          body.append(el('h2',label+' ('+ids.length+')'));
-          ids.forEach(id => body.append(btn(id,()=>showDetail('tsp',id),'ref')));
-        }
-        body.append(btn('返回 Task 列表',()=>detail.close()));
-      }
-    } catch(e) { if(seq===detailRequest && detail.open) $('detail-body').replaceChildren(el('p','读取失败：'+e.message)); }
+    } catch(e) { if(current()) body.replaceChildren(el('p','读取失败：'+e.message)); }
   }
   $('close-detail').addEventListener('click',()=>detail.close());
   detail.addEventListener('close',()=>{ detailRequest++; });
@@ -113,7 +151,7 @@
         const args={...criteria,limit:10};
         for(const k of ['from','to']) if(args[k])args[k]+='T00:00:00Z';
         if(cursor)args.beforeTurnId=cursor;
-        const data=await call('tsp/list',args); if(seq!==request)return;
+        const data=await call('memory/tsp/list',args); if(seq!==request)return;
         data.records.forEach(r=>content.append(turnCard(r)));
         if(!data.records.length)empty('没有符合条件的 TSP。');
         nextCursor=data.nextBeforeTurnId;
@@ -124,7 +162,7 @@
         if(!data.records.length)empty('尚无 Task。');
         nextCursor=data.nextAfterTaskId; report('本页 '+data.records.length+' 个任务 · UUID 顺序');
       } else {
-        const data=await call('short/get',{view,pendingLimit:20});if(seq!==request)return;
+        const data=await call('short-memory/get',{view,pendingLimit:20});if(seq!==request)return;
         report('Revision '+data.revision+' · '+data.entries.length+' 个引用');
         section('当前索引','已处理至 '+(data.throughTurnId??'尚未整理'));
         if(data.document!==undefined) content.append(el('pre',data.document));
