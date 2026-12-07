@@ -59,14 +59,21 @@ async function check(remote?: string) {
   assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
   assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
   console.log('PASS: real TSP JSON round-trip, stable IDs, replacement, ordering and pagination: ' + sessionId);
+  const prompt = await call('/prompt/get', { name: 'task_summary' });
+  assert.deepEqual(prompt, {
+    name: 'task_summary',
+    prompt: await readFile(new URL('../prompts/task_summary.md', import.meta.url), 'utf8'),
+  });
+  denied((await createClient(origin, cloudflare).post('/prompt/get', { name: 'task_summary' })).status);
+  console.log('PASS: standard Task Summary prompt');
   const input = { summary: '我验证了 Task Summary。', sources: [turnId, nextStored.turnId] };
-  const { taskId } = await call('/task-summary/write', input);
+  const { taskId } = await call('/task-summary/set', input);
   const task = { ...input, taskId };
   const path = join(config.root, 'task-summary', taskId + '.json');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), task);
   assert.deepEqual(await call('/task-summary/get', { taskId }), task);
   const revisedTask = { ...task, summary: '我修订了任务摘要。' };
-  assert.equal((await call('/task-summary/write', revisedTask)).taskId, taskId);
+  assert.equal((await call('/task-summary/set', revisedTask)).taskId, taskId);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revisedTask);
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [revisedStored]);
   denied((await createClient(origin, cloudflare).post('/task-summary/get', { taskId })).status);

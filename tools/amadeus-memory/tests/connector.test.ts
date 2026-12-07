@@ -210,7 +210,7 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   const bId = (await call('/tsp/write', b)).turnId;
   const sources = [aId, bId];
   const input = { summary: 'I completed the task.', sources };
-  const created = await call('/task-summary/write', input);
+  const created = await call('/task-summary/set', input);
   assert.equal(created.ok, true);
   const taskId: string = created.taskId;
   assert.match(taskId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -222,13 +222,13 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId }), task);
 
   const revised = { ...task, summary: 'I revised the summary.' };
-  assert.equal((await call('/task-summary/write', revised)).taskId, taskId);
+  assert.equal((await call('/task-summary/set', revised)).taskId, taskId);
   const missingId = (BigInt(bId) + (1n << 22n)).toString();
-  assert.equal((await post('/task-summary/write', { ...task, sources: [missingId] })).status, 422);
-  assert.equal((await post('/task-summary/write', { ...task, sources: [aId, aId] })).status, 400);
-  assert.equal((await post('/task-summary/write', { ...task, sources: [] })).status, 400);
-  assert.equal((await post('/task-summary/write', { ...task, status: 'done' })).status, 400);
-  assert.equal((await post('/task-summary/write', task, false)).status, 401);
+  assert.equal((await post('/task-summary/set', { ...task, sources: [missingId] })).status, 422);
+  assert.equal((await post('/task-summary/set', { ...task, sources: [aId, aId] })).status, 400);
+  assert.equal((await post('/task-summary/set', { ...task, sources: [] })).status, 400);
+  assert.equal((await post('/task-summary/set', { ...task, status: 'done' })).status, 400);
+  assert.equal((await post('/task-summary/set', task, false)).status, 401);
   assert.equal((await post('/task-summary/get', { taskId }, false)).status, 401);
   assert.equal((await post('/task-summary/get', { taskId: '00000000-0000-4000-8000-000000000001' })).status, 404);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), revised);
@@ -236,4 +236,15 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   assert.deepEqual((await call('/tsp/get', { turnId: bId })).records, [{ ...b, turnId: bId }]);
   await writeFile(path, JSON.stringify({ ...revised, taskId: '00000000-0000-4000-8000-000000000001' }));
   assert.equal((await post('/task-summary/get', { taskId })).status, 500);
+});
+
+test('The standard Task Summary prompt is available only through its fixed authenticated name', async t => {
+  const { post, call } = await fixture(t);
+  const result = await call('/prompt/get', { name: 'task_summary' });
+  assert.equal(result.name, 'task_summary');
+  assert.equal(result.prompt, await readFile(new URL('../prompts/task_summary.md', import.meta.url), 'utf8'));
+  assert.ok(result.prompt.trim());
+  assert.equal((await post('/prompt/get', { name: '../dist/runtime/connector.env' })).status, 400);
+  assert.equal((await post('/prompt/get', { name: 'task_summary' }, false)).status, 401);
+  assert.equal((await post('/task-summary/write', {})).status, 404);
 });

@@ -4,21 +4,21 @@ import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
 import type { TspService } from '../tsp/service.ts';
-import { getTaskSummarySchema, taskSummarySchema, writeTaskSummarySchema } from './protocol.ts';
-import type { GetTaskSummary, TaskSummary, WriteTaskSummary } from './protocol.ts';
+import { getTaskSummarySchema, taskSummarySchema, setTaskSummarySchema } from './protocol.ts';
+import type { GetTaskSummary, TaskSummary, SetTaskSummary } from './protocol.ts';
 
 const directory = 'task-summary';
 const recordPath = (taskId: string) => directory + '/' + taskId.toLowerCase() + '.json';
 
 export interface TaskSummaryService {
-  write(input: WriteTaskSummary, log?: DebugLog): Promise<string>;
+  set(input: SetTaskSummary, log?: DebugLog): Promise<string>;
   get(query: GetTaskSummary, log?: DebugLog): Promise<TaskSummary>;
 }
 
 export function createTaskSummaryService(fs: FileSystemService, tsp: TspService): TaskSummaryService {
   return {
-    async write(input, log = debug) {
-      const parsed = writeTaskSummarySchema.safeParse(input);
+    async set(input, log = debug) {
+      const parsed = setTaskSummarySchema.safeParse(input);
       if (!parsed.success) throw new FileError(400, 'Invalid Task Summary arguments.');
       const record: TaskSummary = { ...parsed.data, taskId: (parsed.data.taskId ?? randomUUID()).toLowerCase() };
       const text = JSON.stringify(record, null, 2) + '\n';

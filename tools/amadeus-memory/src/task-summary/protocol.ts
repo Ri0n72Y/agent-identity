@@ -9,8 +9,8 @@ export const taskSummarySchema = z.object({
     ids => new Set(ids).size === ids.length, 'Source Turn IDs must be unique.'),
 }).strict();
 
-export const writeTaskSummarySchema = taskSummarySchema.extend({ taskId: taskId.optional() });
+export const setTaskSummarySchema = taskSummarySchema.extend({ taskId: taskId.optional() });
 export const getTaskSummarySchema = z.object({ taskId }).strict();
 export type TaskSummary = z.infer<typeof taskSummarySchema>;
-export type WriteTaskSummary = z.infer<typeof writeTaskSummarySchema>;
+export type SetTaskSummary = z.infer<typeof setTaskSummarySchema>;
 export type GetTaskSummary = z.infer<typeof getTaskSummarySchema>;

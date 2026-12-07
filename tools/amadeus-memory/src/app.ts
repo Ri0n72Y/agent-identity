@@ -11,8 +11,9 @@ import type { DebugLog } from './debug.ts';
 import type { TspService } from './tsp/service.ts';
 import { recordSchema, getSchema } from './tsp/protocol.ts';
 
-import { getTaskSummarySchema, writeTaskSummarySchema } from './task-summary/protocol.ts';
+import { getTaskSummarySchema, setTaskSummarySchema } from './task-summary/protocol.ts';
 import type { TaskSummaryService } from './task-summary/service.ts';
+import { getPrompt, getPromptSchema } from './prompts/service.ts';
 
 type AppEnv = { Variables: { requestId: string } };
 
@@ -27,7 +28,7 @@ export function createApp(tsp: TspService, tasks: TaskSummaryService, token: str
     c.set('requestId', requestId);
     c.header('X-Request-Id', requestId);
     const started = performance.now();
-    const path = ['/health', '/tsp/write', '/tsp/get', '/task-summary/write', '/task-summary/get'].includes(c.req.path) ? c.req.path : '<unmatched>';
+    const path = ['/health', '/tsp/write', '/tsp/get', '/task-summary/set', '/task-summary/get', '/prompt/get'].includes(c.req.path) ? c.req.path : '<unmatched>';
     const fields = { requestId, method: c.req.method, path };
     log('http.request', fields);
     try {
@@ -80,12 +81,15 @@ export function createApp(tsp: TspService, tasks: TaskSummaryService, token: str
   app.post('/tsp/get', zValidator<typeof getSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getSchema, logValidationFailure), async c => {
     return c.json(await tsp.get(c.req.valid('json'), trace(c.get('requestId'))));
   });
-  app.post('/task-summary/write', zValidator<typeof writeTaskSummarySchema, 'json', AppEnv, string, typeof logValidationFailure>('json', writeTaskSummarySchema, logValidationFailure), async c => {
-    const taskId = await tasks.write(c.req.valid('json'), trace(c.get('requestId')));
+  app.post('/task-summary/set', zValidator<typeof setTaskSummarySchema, 'json', AppEnv, string, typeof logValidationFailure>('json', setTaskSummarySchema, logValidationFailure), async c => {
+    const taskId = await tasks.set(c.req.valid('json'), trace(c.get('requestId')));
     return c.json({ ok: true, taskId });
   });
   app.post('/task-summary/get', zValidator<typeof getTaskSummarySchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getTaskSummarySchema, logValidationFailure), async c => {
     return c.json(await tasks.get(c.req.valid('json'), trace(c.get('requestId'))));
+  });
+  app.post('/prompt/get', zValidator<typeof getPromptSchema, 'json', AppEnv, string, typeof logValidationFailure>('json', getPromptSchema, logValidationFailure), async c => {
+    return c.json(await getPrompt(c.req.valid('json'), trace(c.get('requestId'))));
   });
   return app;
 }

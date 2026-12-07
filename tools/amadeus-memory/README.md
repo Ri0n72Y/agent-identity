@@ -97,6 +97,8 @@ Startup scans the existing TSP files, checks stored identities and duplicate IDs
 
 ## Task Summary API (experimental v0.1)
 
+The current Harness generates summaries using the standard Markdown prompt maintained at `prompts/task_summary.md`. Call `get_prompt({name:'task_summary'})` to obtain it, retrieve the source TSPs, use relevant current context, then call `set_task_summary`. The authenticated POST /prompt/get accepts exactly {name:'task_summary'} and returns {name,prompt}. No path arguments, prompt editing, prompt registry database, model/API calls, or automatic generation are implemented. Sites forwards these requests without embedding its own copy of the prompt.
+
 The Agent compresses selected completed TSPs into approximately one turn-summary of what I completed, how and the deliverable, preserving unresolved items that matter to recovery. The service only stores and retrieves the result.
 
 ```json
@@ -107,7 +109,7 @@ Source IDs above are illustrative; supply existing Turn IDs from get_tsp. Source
 
 | Method and route | Arguments | Success |
 | --- | --- | --- |
-| POST /task-summary/write | summary, sources, optional taskId (UUIDv4) | {ok:true,taskId:string} |
+| POST /task-summary/set | summary, sources, optional taskId (UUIDv4) | {ok:true,taskId:string} |
 | POST /task-summary/get | taskId | {taskId,summary,sources} |
 
 Omit taskId on creation to allocate a native randomUUID; pass a stable UUID on replacement (or caller-assigned creation). No automatic retry of a creation with no ID. UUIDs are normalized to lowercase and saved in FS_ROOT/task-summary/<taskId>.json. Missing source returns 422 before modifying the task; invalid input 400; missing task 404. Get does not eagerly load source texts; use get_tsp with an individual turnId when needed. References identify records, not immutable versions: re-summarization preserves IDs and may require manually refreshing a Task Summary. No project/time metadata, search, automatic classification, or task board. The same bearer and debug boundaries apply.
@@ -124,7 +126,7 @@ Replace the origin with your actual hostname. The check verifies bearer authenti
 
 ## Sites
 
-Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Sites is strictly a forwarding adapter, not a memory store. Register write_tsp, get_tsp, write_task_summary and get_task_summary after updating the local service; not generic file tools. Export/preserve the existing Site probe note before retiring read_note/write_note; do not delete or silently migrate that experiment. After the local checks pass and the MCP update is published, verify correlated local debug events, actual JSON persistence, restart retrieval and failure while the origin is stopped in ordinary Chat. Other memory tools are deferred.
+Update the existing private Amadeus Memory Site using sites-prompt.md. Preserve its server-side secrets and ping_local. Sites is strictly a forwarding adapter, not a memory store. Register write_tsp, get_tsp, get_prompt, set_task_summary and get_task_summary after updating the local service; not generic file tools. Export/preserve the existing Site probe note before retiring read_note/write_note; do not delete or silently migrate that experiment. After the local checks pass and the MCP update is published, verify correlated local debug events, actual JSON persistence, restart retrieval and failure while the origin is stopped in ordinary Chat. Other memory tools are deferred.
 
 ## Safety boundaries
 
