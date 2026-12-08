@@ -10,6 +10,8 @@ on:
       - 'tools/amadeus-memory/pnpm-workspace.yaml'
       - 'tools/amadeus-memory/tsconfig.json'
       - 'tools/amadeus-memory/Dockerfile'
+      - 'tools/amadeus-memory/compose.yaml'
+      - 'tools/amadeus-memory/ops/**'
       - '.github/workflows/amadeus-memory-ci.yml'
   workflow_dispatch:
 permissions:
@@ -34,3 +36,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build:admin
       - run: pnpm test
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+        env:
+          LOCAL_API_KEY: ci-local-api-key
+          ADMIN_PASSWORD: ci-admin-password
+          SURREAL_USER: root
+          SURREAL_PASS: ci-surreal-password
+      - name: Validate backup script syntax
+        run: bash -n ops/backup.sh

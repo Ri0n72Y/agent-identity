@@ -63,10 +63,10 @@ Use the actual HDD mountpoint, not a subdirectory of an unmounted disk. The scri
 Before enabling scheduling, manually export and restore into a separate, freshly created Compose project with independent credentials/volume and no tunnel. Stop the production or test stack first if it owns the fixed host ports. Start only the restore project's database, initialize its namespace/database, then import the trusted export through a temporary CLI container before starting the application. The temporary CLI runs as root solely to read the private host file; the database server remains unprivileged. The file is mounted read-only, not copied into the server's writable layer:
 
 ```sh
-# Prepare .env.restore-test with independent test credentials, chmod 600.
+# Prepare .env.restore-test with independent LOCAL_API_KEY, ADMIN_PASSWORD, SURREAL_USER=root and SURREAL_PASS values; chmod 600.
 docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --wait surreal
-printf '%s\n' 'DEFINE NAMESPACE IF NOT EXISTS amadeus; USE NS amadeus; DEFINE DATABASE IF NOT EXISTS memory;' | docker compose -p amadeus-restore-test --env-file .env.restore-test exec -T surreal /surreal sql --endpoint http://127.0.0.1:8000 --namespace amadeus --database memory
-docker compose -p amadeus-restore-test --env-file .env.restore-test run --rm --no-deps --user 0 -v /absolute/path/to/verified.surql:/restore.surql:ro surreal import --endpoint http://surreal:8000 --namespace amadeus --database memory /restore.surql
+printf '%s\n' 'DEFINE NAMESPACE IF NOT EXISTS amadeus; USE NS amadeus; DEFINE DATABASE IF NOT EXISTS memory;' | docker compose -p amadeus-restore-test --env-file .env.restore-test exec -T surreal /surreal db sql --endpoint ws://127.0.0.1:8000 --hide-welcome
+docker compose -p amadeus-restore-test --env-file .env.restore-test run --rm --no-deps --user 0 -v /absolute/path/to/verified.surql:/restore.surql:ro surreal db import --endpoint http://surreal:8000 --namespace amadeus --database memory /restore.surql
 docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --build --wait memory
 ```
 

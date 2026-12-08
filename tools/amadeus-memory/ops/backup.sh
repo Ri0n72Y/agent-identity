@@ -20,9 +20,9 @@ trap 'rm -f -- "$tmp"' EXIT
 
 # Credentials are already in the running surreal container environment.
 # -T ensures that stdout is the export, not a terminal stream.
-docker compose -p amadeus-memory exec -T surreal /surreal export \
+docker compose -p amadeus-memory exec -T surreal /surreal db export \
   --endpoint http://127.0.0.1:8000 --namespace amadeus --database memory - > "$tmp"
 test -s "$tmp"
-grep -q '^OPTION IMPORT;' "$tmp"
+grep -Eq '^[[:space:]]*OPTION[[:space:]]+IMPORT[[:space:]]*;' "$tmp"
 mv -- "$tmp" "${tmp%.partial}.surql"
 printf 'Backup written: %s\n' "${tmp%.partial}.surql"
