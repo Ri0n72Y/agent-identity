@@ -22,6 +22,26 @@ docker volume inspect amadeus-memory_memory-data --format '{{.Mountpoint}}'
 
 The volume inspection is expected to succeed only after Compose has created it. On a dedicated Linux server, arrange Docker startup at boot, disable unintended sleep/hibernation, and verify SSH access and HDD mounting after reboot. Keep `.env` outside Git and restrict it to the service operator (mode 0600). Both containers use Docker's local log driver (10 MB per file, 3 files per container); the bounded in-memory DEBUG stream is unchanged. Monitor free disk space, container health and actual memory usage before setting resource limits. No GPU is required by Memory.
 
+## Isolated acceptance before production
+
+The real acceptance scripts write records. `check-short.ts --disposable` also changes the singleton Short Memory index and refuses a nonempty database. Run both only against a fresh, disposable Compose project before production import. Ensure no other service is bound to host ports 3182/3183. Use independent credentials and destroy only this explicitly named disposable project after reviewing its logs.
+
+```sh
+cp compose.env.example .env.acceptance
+chmod 600 .env.acceptance
+# Edit .env.acceptance with independent random credentials; do not reuse production secrets.
+docker compose -p amadeus-acceptance --env-file .env.acceptance config --quiet
+docker compose -p amadeus-acceptance --env-file .env.acceptance up -d --build --wait
+docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory node src/check-short.ts --disposable
+docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory node src/check.ts
+docker compose -p amadeus-acceptance --env-file .env.acceptance ps
+docker compose -p amadeus-acceptance --env-file .env.acceptance logs --tail=50 memory surreal
+# Only after confirming this is the disposable acceptance project:
+docker compose -p amadeus-acceptance --env-file .env.acceptance down -v
+```
+
+This validates the actual container image, SurrealDB integration, HTTP API and private panel routes. The scripts create disposable records; never run them against a production database or a database containing imported memories. The `down -v` command above is intentionally limited to the disposable project and its disposable volume.
+
 ## Prepare
 
 - Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Do not fabricate missing IDs.
@@ -45,10 +65,10 @@ docker compose -p amadeus-memory run --rm --no-deps -v "/absolute/path/to/backup
 docker compose -p amadeus-memory up -d --wait memory
 docker compose -p amadeus-memory ps
 docker compose -p amadeus-memory logs --tail=50 memory
-docker compose -p amadeus-memory exec memory node src/check.ts
+docker compose -p amadeus-memory exec memory node -e "fetch('http://127.0.0.1:3182/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY}}).then(async r=>{console.log('health',r.status);if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 ```
 
-On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance script writes disposable check records and validates the API, not the old JSON paths. Existing pnpm test cases exercise the legacy filesystem service; a green result does not certify SurrealDB. Run pnpm typecheck, pnpm build:admin and pnpm test on the source (the path-filtered CI runs these together). Docker builds the React assets in a build stage and serves only the fixed local outputs. Run the real acceptance script inside the built container. Use a private test instance before production import. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
+On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance scripts write disposable records and validate the API, not the old JSON paths. Run them only in the isolated acceptance project above, never against production or after importing real memory. Existing pnpm test cases exercise the legacy filesystem service; a green result does not certify SurrealDB. Run pnpm typecheck, pnpm build:admin and pnpm test on the source (the path-filtered CI runs these together). Docker builds the React assets in a build stage and serves only the fixed local outputs. Run the real acceptance scripts inside the isolated acceptance container before production import. Production startup is checked with authenticated, read-only health and known-record reads; do not write synthetic acceptance records into the production corpus. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
 
 ## Linux backups and recovery
 

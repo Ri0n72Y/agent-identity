@@ -30,4 +30,4 @@ The memory panel is a React/TypeScript application in src/admin/ui, composed fro
 
 ## Verification
 
-`pnpm typecheck`, `pnpm test` (legacy filesystem behavior and pure rendering); `docker compose exec memory node src/check.ts` for real API acceptance. Run the separate disposable check in SHORT-MEMORY.md on an empty test DB only, before ordinary API checks. Verify migration, restart, offline failure and backup/restore on the target host before cutover. Do not interpret passing pure tests as database integration acceptance.
+`pnpm typecheck` and `pnpm test` cover the existing unit/pure behavior. Real SurrealDB and HTTP acceptance uses `src/check-short.ts --disposable` followed by `src/check.ts` in a fresh, isolated Compose project only; both scripts write test data. Never run them against a production database or after importing real memory. Production verification uses authenticated read-only health and known-record reads. Verify migration, restart, offline failure and backup/restore on the target host before cutover. Do not interpret passing pure tests as database integration acceptance.
