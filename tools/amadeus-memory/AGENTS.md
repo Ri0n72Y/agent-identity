@@ -18,6 +18,7 @@ Expose domain-level operations, not generic file/command APIs. TSP accepts calle
 
 - start.ts initializes SurrealDB and composes database memory, catalog, Short Memory, authenticated Hono API and separately authenticated admin app. Keep secrets out of Git, logs and browser code. Do not log raw bodies, SQL parameters, headers or exceptions containing credentials. Use request IDs and safe failure diagnostics.
 - Docker exposes only host loopback API/admin ports; DB port remains unpublished. Cloudflare Tunnel routes only the bearer-authenticated API, never admin. Panel uses independent ADMIN_PASSWORD and exact Host/Origin guards; access remotely by SSH local forward. Private Task maintenance shares the same domain routes and schema as the API; fixed local assets only, no shell or arbitrary file routes.
+- Preserve the Compose named volume and separate Memory deployment lifecycle. Verify the actual disk placement on the host; do not hard-code HDD paths or move a live database directory. Container log rotation and scheduled backups belong to Docker/Linux, not application code. Use the official CLI export through ops/backup.sh, require the backup disk mount and validate recovery before scheduling or pruning. DSH and speech/model services remain separate; no GPU or resource hard limits without measured need.
 - The owner must retain a private legacy backup until migration and restart/restore acceptance pass. Do not run parallel writers against the same corpus. No destructive cleanup or silent fallback.
 
 ## Frontend maintenance

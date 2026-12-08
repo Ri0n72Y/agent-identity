@@ -13,6 +13,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
   memory:
     build: .
@@ -36,6 +41,11 @@ services:
       interval: 30s
       timeout: 15s
       retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
 volumes:
   memory-data:
