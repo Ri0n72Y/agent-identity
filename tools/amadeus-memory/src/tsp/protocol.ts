@@ -1,0 +1,66 @@
+import { z } from 'zod';
+import { isTurnId } from './identity.ts';
+
+// Session/turn remain the compatibility locator, not the independent Turn identity.
+const sessionId = z.string().min(1).refine(value =>
+  value.isWellFormed() && value.trim().length > 0 && Buffer.byteLength(value, 'utf8') <= 120,
+  'Expected a nonempty Session ID of at most 120 UTF-8 bytes.');
+const turn = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const maxTspSummaryBytes = 16 * 1024;
+const summary = z.string().refine(value => value.trim().length > 0, 'Expected a nonempty summary.');
+const label = (max: number) => z.string().min(1).max(max).refine(value =>
+  value.isWellFormed() && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value),
+  'Expected a nonempty, trimmed metadata label.');
+const source = label(64);
+const project = label(256);
+const timestamp = z.iso.datetime({ offset: true })
+  .refine(value => Number.isFinite(Date.parse(value)), 'Expected a valid event timestamp.')
+  .transform(value => new Date(value).toISOString());
+const limit = z.number().int().min(1).max(20).optional();
+
+const legacyRecordSchema = z.object({ sessionId, turn, summary }).strict();
+export const turnIdSchema = z.string().refine(isTurnId, 'Expected a local Snowflake Turn ID.');
+const legacyStoredRecordSchema = legacyRecordSchema.extend({ turnId: turnIdSchema });
+
+const metadataSchema = z.object({
+  source: source.nullable(),
+  project: project.nullable(),
+  timestamp: timestamp.nullable(),
+}).strict();
+export const unknownMetadata = { source: null, project: null, timestamp: null } as const;
+export type TurnMetadata = z.infer<typeof metadataSchema>;
+
+// Old callers may omit metadata. Omission/null means unknown, not a request to erase.
+export const recordSchema = legacyRecordSchema.extend({
+  source: metadataSchema.shape.source.optional(),
+  project: metadataSchema.shape.project.optional(),
+  timestamp: metadataSchema.shape.timestamp.optional(),
+});
+export const storedRecordSchema = legacyStoredRecordSchema.extend(metadataSchema.shape);
+export const migrationRecordSchema = z.union([
+  storedRecordSchema, legacyStoredRecordSchema, legacyRecordSchema,
+]);
+
+export const metadataQuerySchema = z.object({
+  source: source.optional(),
+  project: project.optional(),
+  from: timestamp.optional(),
+  to: timestamp.optional(),
+  beforeTurnId: turnIdSchema.optional(),
+  limit,
+}).strict().refine(q =>
+  q.source !== undefined || q.project !== undefined || q.from !== undefined || q.to !== undefined,
+  'Expected at least one metadata filter.')
+  .refine(q => !q.from || !q.to || Date.parse(q.from) < Date.parse(q.to),
+    'Expected from before to.');
+
+export const getSchema = z.union([
+  z.object({ turnId: turnIdSchema }).strict(),
+  z.object({ sessionId, turn }).strict(),
+  z.object({ sessionId, beforeTurn: turn.optional(), limit }).strict(),
+  metadataQuerySchema,
+]);
+
+export type TurnSummaryRecord = z.infer<typeof recordSchema>;
+export type StoredTurn = z.infer<typeof storedRecordSchema>;
+export type GetTsp = z.infer<typeof getSchema>;

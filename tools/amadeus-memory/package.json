@@ -1,0 +1,43 @@
+{
+  "name": "@amadeus/memory",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26",
+    "pnpm": ">=12"
+  },
+  "scripts": {
+    "init": "node src/init.ts",
+    "start": "node src/start.ts",
+    "check": "node src/check.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts",
+    "migrate": "node src/database/migrate.ts",
+    "check:short": "node src/check-short.ts --disposable",
+    "build:admin": "esbuild src/admin/ui/main.tsx --bundle --minify --jsx=automatic --outdir=dist/admin --entry-names=memory --define:process.env.NODE_ENV=\\\"production\\\""
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@hono/zod-validator": "^0.9.1",
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0",
+    "axios": "^1.22.0",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "esbuild": "0.25.12",
+    "immer": "^11.2.9",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-router": "7.18.7",
+    "typescript": "^5.9.3",
+    "zustand": "5.0.12"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

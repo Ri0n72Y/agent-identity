@@ -1,0 +1,124 @@
+# SurrealDB migration and Docker deployment (draft)
+
+The production entry point now uses SurrealDB 4.0.2 / SurrealKV. This is a single-node, single application writer deployment, not a HA cluster. The original filesystem services are retained only for legacy tests and rollback/reference, not used by start.ts. No new dependency. The Short Memory extension adds three tools; Task set/get/list are renamed to set_task/get_task/list_tasks and use summarized/new instead of sources; get_task supports fields/includeTSP. New TSP summaries are capped at 16 KiB UTF-8; imports preserve existing text. Publish updated Sites only at cutover. See [SHORT-MEMORY.md](SHORT-MEMORY.md). The HTTP RPC client uses bound JSON values, a 15-second timeout, no redirects or retries. TSP record IDs are original decimal Snowflakes, with an internal padded decimal orderKey; Task UUIDs and references are unchanged. The dedicated DB uses root credentials for schema initialization in this first private deployment; do not share this server with other applications. A scoped runtime account and separated schema bootstrap should precede a shared or multi-tenant deployment.
+
+## Linux host layout
+
+Amadeus Memory is an independent Compose project; DSH, ASR/TTS and model services are separate deployments. Do not install them as Memory dependencies or give them direct access to SurrealDB. Use the project name `amadeus-memory` consistently for production (`docker compose -p amadeus-memory ...`). The usual checkout directory name already resolves to this project name; if a differently named deployment exists, inspect its volume and export it before changing the project name.
+
+Suggested paths (substitute the actual mounted disks; no host path is hard-coded into Compose):
+
+- SSD: repository checkout such as `/srv/amadeus/agent-identity`; Docker-managed `amadeus-memory_memory-data` volume on the SSD. Keep the existing named volume and SurrealKV engine.
+- HDD: mounted filesystem such as `/mnt/storage`, with `backups/amadeus-memory/` for exports and offline legacy copies. Models, audio and other archives belong outside Memory.
+- Check the real mount/device, available capacity, Docker data root and volume mountpoint; do not move Docker's data root or the live SurrealKV directory as part of application deployment. If Docker's data root is on the HDD, verify the database's actual location and plan a separate export/restore relocation before claiming it is on SSD. For newer Docker installations, containerd image storage can have a separate path.
+
+```sh
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+df -h
+findmnt --mountpoint /mnt/storage
+docker info --format '{{.DockerRootDir}}'
+docker volume inspect amadeus-memory_memory-data --format '{{.Mountpoint}}'
+```
+
+The volume inspection is expected to succeed only after Compose has created it. On a dedicated Linux server, arrange Docker startup at boot, disable unintended sleep/hibernation, and verify SSH access and HDD mounting after reboot. Keep `.env` outside Git and restrict it to the service operator (mode 0600). Both containers use Docker's local log driver (10 MB per file, 3 files per container); the bounded in-memory DEBUG stream is unchanged. Monitor free disk space, container health and actual memory usage before setting resource limits. No GPU is required by Memory.
+
+## Prepare
+
+- Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Do not fabricate missing IDs.
+- Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS and ADMIN_PASSWORD (at least 16 characters; management username admin). Keep credentials private and restrict Docker host access.
+- Run commands in tools/amadeus-memory. Docker Compose v2 is required. Build first and inspect configuration without printing secrets to shared logs.
+
+```sh
+docker compose -p amadeus-memory config --quiet
+docker compose -p amadeus-memory build
+docker compose -p amadeus-memory up -d --wait surreal
+docker compose -p amadeus-memory ps
+```
+
+## Import (application stopped)
+
+Set the absolute host path to the backup's FS_ROOT. Bind it read-only. The migration preflights all source files, checks source IDs, imports TSPs before Tasks, converts legacy sources into summarized with new:[], preserves UUID and text, and never overwrites conflicting records. If an older draft SurrealDB volume already contains non-disposable data, export it and arrange migration before upgrade; this importer targets canonical legacy FS backups, not old draft database tables. It is repeatable when destination records are identical. A failure can leave a partial import. The importer reports its stage, relative source file or destination record ID, safe error category and confirmed/imported counts (confirmed includes identical existing records; an uncertain write is not counted). Fix the cause, rerun against the same stopped destination, or restore a clean destination. Do not start the application until import succeeds. No destructive cleanup is automatic.
+
+```sh
+docker compose -p amadeus-memory stop memory
+docker compose -p amadeus-memory run --rm --no-deps -v "/absolute/path/to/backup:/legacy:ro" memory node src/database/migrate.ts /legacy
+docker compose -p amadeus-memory up -d --wait memory
+docker compose -p amadeus-memory ps
+docker compose -p amadeus-memory logs --tail=50 memory
+docker compose -p amadeus-memory exec memory node src/check.ts
+```
+
+On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance script writes disposable check records and validates the API, not the old JSON paths. Existing pnpm test cases exercise the legacy filesystem service; a green result does not certify SurrealDB. Run pnpm typecheck, pnpm build:admin and pnpm test on the source (the path-filtered CI runs these together). Docker builds the React assets in a build stage and serves only the fixed local outputs. Run the real acceptance script inside the built container. Use a private test instance before production import. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
+
+## Linux backups and recovery
+
+Use the database's logical export rather than copying a running SurrealKV directory. Run from the Memory checkout on the Linux host:
+
+```sh
+bash ops/backup.sh /mnt/storage
+```
+
+Use the actual HDD mountpoint, not a subdirectory of an unmounted disk. The script checks the mount, sets restrictive permissions, exports namespace `amadeus` / database `memory` via the running container's version-matched CLI and existing credentials, and promotes a nonempty export containing `OPTION IMPORT;` only after CLI success. Failed or interrupted exports remain unconfirmed (temporary files are removed on normal shell exit; a power loss can leave a .partial file). No API request or application-side scheduler, no DB port publication, no automatic deletion. The export contains private memory; store it off the repository and copy selected verified backups to another device. Keep a private copy of the environment configuration separately; the logical database export does not recreate root credentials or host configuration.
+
+Before enabling scheduling, manually export and restore into a separate, freshly created Compose project with independent credentials/volume and no tunnel. Stop the production or test stack first if it owns the fixed host ports. Start only the restore project's database, initialize its namespace/database, then import the trusted export through a temporary CLI container before starting the application. The temporary CLI runs as root solely to read the private host file; the database server remains unprivileged. The file is mounted read-only, not copied into the server's writable layer:
+
+```sh
+# Prepare .env.restore-test with independent LOCAL_API_KEY, ADMIN_PASSWORD, SURREAL_USER=root and SURREAL_PASS values; chmod 600.
+docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --wait surreal
+printf '%s\n' 'DEFINE NAMESPACE IF NOT EXISTS amadeus; USE NS amadeus; DEFINE DATABASE IF NOT EXISTS memory;' | docker compose -p amadeus-restore-test --env-file .env.restore-test exec -T surreal /surreal sql --endpoint http://127.0.0.1:8000 --hide-welcome
+docker compose -p amadeus-restore-test --env-file .env.restore-test run --rm --no-deps --user 0 -v /absolute/path/to/verified.surql:/restore.surql:ro surreal import --endpoint http://surreal:8000 --namespace amadeus --database memory /restore.surql
+docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --build --wait memory
+```
+
+Check record counts, original Turn IDs and Task UUIDs, Short Memory revision/cursor and several summaries against the source. Restart the restored stack and read them again. Import failure can leave partial data: do not direct traffic to a failed restore or import blindly over a live database. Keep the original backup. The restore procedure is for logical SurrealDB exports, not legacy JSON (use the earlier offline importer for JSON). An optional physical snapshot requires stopping both writers and the DB and preserving the complete volume and ownership.
+
+After manual verification, schedule the same backup command using a host systemd timer (not Node). Example units below use the suggested checkout and HDD mount; adapt paths before installing them in `/etc/systemd/system/`. Run with a host account authorized to use Docker (system services default to root; keep the checkout and script trusted and not writable by untrusted users).
+
+```ini
+# amadeus-memory-backup.service
+[Unit]
+Description=Amadeus Memory logical backup
+Requires=docker.service
+After=docker.service
+RequiresMountsFor=/mnt/storage
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /srv/amadeus/agent-identity/tools/amadeus-memory/ops/backup.sh /mnt/storage
+```
+
+```ini
+# amadeus-memory-backup.timer
+[Unit]
+Description=Daily Amadeus Memory backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now amadeus-memory-backup.timer
+sudo systemctl start amadeus-memory-backup.service
+sudo journalctl -u amadeus-memory-backup.service -n 20 --no-pager
+```
+
+Initial retention policy: keep seven daily backups and selected weekly/monthly snapshots. Review and prune manually after successful restore testing; the script deliberately does not remove old backups. Monitor the timer result and HDD free space. Do not enable the timer for a disposable acceptance project or before the production import has been verified.
+
+References: [Docker local logging](https://docs.docker.com/engine/logging/drivers/local/), [Docker volumes](https://docs.docker.com/engine/storage/volumes/), [SurrealDB export](https://surrealdb.com/docs/reference/cli/db/commands/export), [SurrealDB import](https://surrealdb.com/docs/reference/cli/db/commands/import).
+
+## Acceptance and operation
+
+Before directing the existing tunnel to the new service:
+- Check imported counts and read several known TSPs by original Turn ID, including oldest/latest, same-session paging and metadata filters. Read the original Task UUID and compare all sources.
+- Restart memory and surreal, verify the same IDs and contents persist; test database unavailable with authenticated health and read/write calls (no false success). Restore service.
+- Verify unauthenticated API requests are rejected. Database port is not published. Host cloudflared can use http://127.0.0.1:3182; keep admin port 3183 private. For remote admin, use SSH local port forwarding to host loopback (`ssh -N -L 127.0.0.1:3183:127.0.0.1:3183 rion@SERVER_IP` from the workstation); do not tunnel it publicly. The current admin Host/Origin guard expects 127.0.0.1:3183. If cloudflared runs in a container, configure its network and API-only ingress separately, not the admin endpoint.
+- Run remote acceptance from an authorized client with the same API key. Sites URL remains unchanged if the existing tunnel hostname is retained. Publish the nine-tool contract in sites-prompt.md after validating the new HTTP endpoints.
+- Follow the Linux backups and recovery section; verify restore into a separate instance before enabling the timer or retiring JSON backups. Never use docker compose down -v for routine shutdown.
+- Docker network isolation and host loopback mappings are required. Health failure does not automatically restart a running unhealthy container; use monitoring. The application starts only after DB readiness and fails closed on database errors.
+
+SurrealDB version and container commands follow https://surrealdb.com/docs/running/docker and https://surrealdb.com/docs/reference/protocols/http-protocol . Runtime integration, image build, volume ownership and migration must be validated on the target host. Short Memory and the three private panel pages with shared Task maintenance have been implemented in source; their real integration acceptance is described in SHORT-MEMORY.md. Vector/graph search remains separate work.

@@ -1,0 +1,47 @@
+name: Amadeus Memory CI
+on:
+  pull_request:
+    paths:
+      - 'tools/amadeus-memory/src/**'
+      - 'tools/amadeus-memory/tests/**'
+      - 'tools/amadeus-memory/prompts/**'
+      - 'tools/amadeus-memory/package.json'
+      - 'tools/amadeus-memory/pnpm-lock.yaml'
+      - 'tools/amadeus-memory/pnpm-workspace.yaml'
+      - 'tools/amadeus-memory/tsconfig.json'
+      - 'tools/amadeus-memory/Dockerfile'
+      - 'tools/amadeus-memory/compose.yaml'
+      - 'tools/amadeus-memory/ops/**'
+      - '.github/workflows/amadeus-memory-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: amadeus-memory-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/amadeus-memory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: npm install --global pnpm@12.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build:admin
+      - run: pnpm test
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+        env:
+          LOCAL_API_KEY: ci-local-api-key
+          ADMIN_PASSWORD: ci-admin-password
+          SURREAL_USER: root
+          SURREAL_PASS: ci-surreal-password
+      - name: Validate backup script syntax
+        run: bash -n ops/backup.sh

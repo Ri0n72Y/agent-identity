@@ -1,0 +1,19 @@
+FROM node:26-bookworm-slim AS build
+WORKDIR /app
+RUN npm install --global pnpm@12.21.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY src ./src
+COPY tsconfig.json ./
+RUN pnpm build:admin
+
+FROM node:26-bookworm-slim
+WORKDIR /app
+RUN npm install --global pnpm@12.21.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --prod
+COPY src ./src
+COPY prompts ./prompts
+COPY --from=build /app/dist/admin ./dist/admin
+USER node
+CMD ["node", "src/start.ts"]
