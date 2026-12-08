@@ -8,7 +8,7 @@ if [[ $# -ne 1 ]]; then
   exit 2
 fi
 disk=$(realpath -e -- "$1")
-if ! mountpoint -q -- "$disk"; then
+if [[ "$disk" == / ]] || ! mountpoint -q -- "$disk"; then
   echo "Backup disk is not mounted; refusing to write to the system disk." >&2
   exit 1
 fi
