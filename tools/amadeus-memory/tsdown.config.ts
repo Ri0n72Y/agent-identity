@@ -1,6 +1,6 @@
 import { writeFile, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { defineConfig, type TsdownPlugin } from 'tsdown';
+import { defineConfig, type TsdownPlugin, type UserConfig } from 'tsdown';
 import { pages, runtimeEntries, pageBuildFile, assetPath, jsAsset, type Page } from './src/admin/client-build.ts';
 
 const root=resolve('src/admin/ui');
@@ -51,7 +51,7 @@ export default defineConfig(Object.entries(pages).map(([key,page])=>({
   loader:{'.css':'text'},
   deps:{
     neverBundle:externals,
-    alwaysBundle:['@xterm/xterm','@xterm/addon-fit'],
+    alwaysBundle:[/^@xterm\/(?:xterm|addon-fit)(?:\/|$)/],
     onlyBundle:false,
   },
   outputOptions:{
@@ -60,4 +60,4 @@ export default defineConfig(Object.entries(pages).map(([key,page])=>({
     assetFileNames:page.id+'-[name]-[hash][extname]',
   },
   plugins:[completedPage(key as Page)],
-})));
+} satisfies UserConfig)));

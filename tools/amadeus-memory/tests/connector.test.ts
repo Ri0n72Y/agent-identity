@@ -1,6 +1,7 @@
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,7 +225,8 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.ok(build.shellCss.length>0);
   const importMap=JSON.stringify({imports:build.imports});
   assert.ok(html.includes('<script type="importmap">'+importMap+'</script>'));
-  assert.match(page.headers.get('Content-Security-Policy')??'',/script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
+  const expectedHash=createHash('sha256').update(importMap).digest('base64');
+  assert.ok(page.headers.get('Content-Security-Policy')?.includes("script-src 'self' 'sha256-"+expectedHash+"';"));
   for(const path of Object.values(build.imports)) assert.ok(assets.includes(path));
   for(const path of build.shellCss) {assert.ok(html.includes(path));assert.ok(assets.includes(path));}
   assert.equal(new Set(Object.values(build.pages)).size,4);
