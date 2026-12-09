@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import type { getDebugLogs } from '../../debug.ts';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from './components.tsx';
+import { Badge, IconButton, Card, CardContent, CardHeader, CardTitle } from './components.tsx';
 import '@xterm/xterm/css/xterm.css';
 
 type LogPage = ReturnType<typeof getDebugLogs>;
@@ -105,7 +105,7 @@ function DebugTerminalView({ container, connection, onClear }: { container: RefO
   const label = connection === 'online' ? 'Connected' : connection === 'offline' ? 'Disconnected · retrying' : 'Connecting';
   return <Card className="debug-card">
     <CardHeader className="debug-header"><div><CardTitle>DEBUG TERMINAL</CardTitle><p className="muted">Local only · No shell access</p></div>
-      <div className="actions"><span role="status" data-connection={connection}><Badge>{label}</Badge></span><Button variant="outline" size="sm" onClick={onClear}>Clear view</Button></div>
+      <div className="actions"><span role="status" data-connection={connection}><Badge>{label}</Badge></span><IconButton icon="clear" label="清空当前终端显示" onClick={onClear}/></div>
     </CardHeader>
     <CardContent className="debug-content"><div ref={container} className="debug-terminal" aria-label="Read-only debug terminal" /></CardContent>
     <p className="muted">Logs are retained in memory until restart. Clearing affects only the current browser view.</p>

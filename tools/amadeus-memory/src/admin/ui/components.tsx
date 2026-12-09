@@ -4,6 +4,8 @@ import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
 import { clsx as cn } from 'clsx';
 import { XIcon } from './icons/x.tsx';
+import { ActionIcon } from './icons/actions.tsx';
+import type { ActionIconName } from './icons/actions.tsx';
 
 // Local shadcn-style primitives: semantic tokens, data slots, variants and composition.
 // Native form controls and dialog retain browser accessibility without a second UI runtime.
@@ -16,6 +18,10 @@ const buttonVariants = cva('button', {
 /** @summary Shared action variants. */
 export function Button({ className, variant, size, type = 'button', ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
   return <button data-slot="button" type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+}
+/** @summary Compact named action with a native tooltip and keyboard-accessible label. */
+export function IconButton({icon,label,variant='outline',...props}:Omit<ComponentProps<typeof Button>,'size'|'children'|'aria-label'|'title'> & {icon:ActionIconName;label:string}) {
+  return <Button {...props} variant={variant} size="icon" aria-label={label} title={label}><ActionIcon name={icon}/></Button>;
 }
 export function Card({ className, ...props }: ComponentProps<'article'>) {
   return <article data-slot="card" className={cn('card', className)} {...props} />;

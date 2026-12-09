@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import type { ReactNode } from 'react';
-import { Button } from './components.tsx';
+import { IconButton } from './components.tsx';
 import { TspPage, TaskPage, ShortPage } from './pages.tsx';
 import { TaskDialog, TspDialog, DraftStorageNotice } from './detail.tsx';
 import { DebugTerminal } from './terminal.tsx';
@@ -56,7 +56,7 @@ function MemoryView({ page, debugOnly, onRefresh, children }: { page: Page; debu
       </nav><p className="private">Private · Memory maintenance</p>
     </aside>
     <main><header className="page-header"><div><p className="eyebrow">MEMORY MANAGEMENT</p><h1>{pages[page].title}</h1><p className="muted">{pages[page].description}</p></div>
-      {page !== '/debug' && <Button variant="outline" onClick={onRefresh}>刷新</Button>}
+      {page !== '/debug' && <IconButton icon="refresh" label="刷新记忆" onClick={onRefresh}/>}
     </header>{children}</main>
   </div>;
 }
