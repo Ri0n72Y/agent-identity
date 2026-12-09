@@ -13,6 +13,7 @@ import { nextTurnId, isTurnId, snowflakeEpoch } from '../src/tsp/identity.ts';
 import { debug } from '../src/debug.ts';
 import type { DebugLog } from '../src/debug.ts';
 import { createAdminApp } from '../src/admin/app.ts';
+import { createAdminCredentials } from '../src/admin/auth.ts';
 
 const key = 'test-key-'.repeat(4);
 const unknownMetadata = { source: null, project: null, timestamp: null };
@@ -162,8 +163,9 @@ test('local admin serves real terminal assets and incremental logs without expos
   const { post } = await fixture(t);
   const port = 3183;
   const host = '127.0.0.1:' + port;
-  const token = 'a'.repeat(64);
-  const admin = await createAdminApp(port, {token});
+  const credentials = createAdminCredentials();
+  const {token} = credentials;
+  const admin = await createAdminApp(port, credentials);
   const request = (path: string, headers: Record<string, string> = {}) =>
     admin.request('http://' + host + path, { headers: { Host: host, ...headers } });
   const unauthorized = await request('/');
@@ -205,10 +207,11 @@ test('local admin serves real terminal assets and incremental logs without expos
 
 test('Public dashboard requires its exact HTTPS origin and an unexpired signed cookie', async () => {
   const port = 3183;
-  const token = 'b'.repeat(64);
+  const credentials = createAdminCredentials();
+  const {token, signingKey} = credentials;
   const publicOrigin = 'https://memory.example.com';
   const host = new URL(publicOrigin).host;
-  const admin = await createAdminApp(port,{token,publicOrigin});
+  const admin = await createAdminApp(port,{...credentials,publicOrigin});
   const request = (path:string, headers:Record<string,string> = {}, method='GET') =>
     admin.request('http://127.0.0.1:'+port+path,{method,headers:{Host:host,'X-Forwarded-Proto':'https',...headers}});
   const login = await request('/?token='+token);
@@ -229,12 +232,24 @@ test('Public dashboard requires its exact HTTPS origin and an unexpired signed c
   assert.equal((await request('/logs',{Cookie,'Sec-Fetch-Site':'same-site'})).status,403);
   assert.equal((await request('/task/set',{Cookie},'POST')).status,403);
   const { generateSignedCookie } = await import('hono/cookie');
-  const expired = await generateSignedCookie('__Host-amadeus_admin',publicOrigin+'|1',token,{secure:true,path:'/'});
+  const expired = await generateSignedCookie('__Host-amadeus_admin',publicOrigin+'|1',signingKey,{secure:true,path:'/'});
   assert.equal((await request('/logs',{Cookie:expired.split(';')[0]})).status,401);
-  const wrongOrigin = await generateSignedCookie('__Host-amadeus_admin','http://127.0.0.1:3183|'+(Math.floor(Date.now()/1000)+60),token,{secure:true,path:'/'});
+  const wrongOrigin = await generateSignedCookie('__Host-amadeus_admin','http://127.0.0.1:3183|'+(Math.floor(Date.now()/1000)+60),signingKey,{secure:true,path:'/'});
   assert.equal((await request('/logs',{Cookie:wrongOrigin.split(';')[0]})).status,401);
-  const rotated = await createAdminApp(port,{token:'c'.repeat(64),publicOrigin});
-  assert.equal((await rotated.request('http://127.0.0.1:'+port+'/logs',{headers:{Host:host,'X-Forwarded-Proto':'https',Cookie}})).status,401);
+  const forged = await generateSignedCookie('__Host-amadeus_admin',publicOrigin+'|'+(Math.floor(Date.now()/1000)+60),token,{secure:true,path:'/'});
+  assert.equal((await request('/logs',{Cookie:forged.split(';')[0]})).status,401);
+  // Construct a fresh server instance using the same credential factory as start.ts.
+  const restarted = createAdminCredentials();
+  assert.notEqual(restarted.token,token);
+  assert.notEqual(restarted.signingKey,signingKey);
+  const rotated = await createAdminApp(port,{...restarted,publicOrigin});
+  const afterRestart = (path:string, headers:Record<string,string> = {}) =>
+    rotated.request('http://127.0.0.1:'+port+path,{headers:{Host:host,'X-Forwarded-Proto':'https',...headers}});
+  assert.equal((await afterRestart('/logs',{Cookie})).status,401);
+  assert.equal((await afterRestart('/?token='+token)).status,401);
+  const newLogin = await afterRestart('/?token='+restarted.token);
+  assert.equal(newLogin.status,303);
+  assert.equal((await afterRestart('/logs',{Cookie:newLogin.headers.get('Set-Cookie')!.split(';')[0]})).status,200);
 });
 
 test('Legacy TSPs receive stable Snowflake IDs, preserve text, and survive restart and concurrent writes', async t => {

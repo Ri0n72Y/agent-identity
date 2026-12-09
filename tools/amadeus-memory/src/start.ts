@@ -1,8 +1,9 @@
 import { debug } from './debug.ts';
 import { serve } from '@hono/node-server';
-import { readRuntimeConfig, readDatabaseConfig, readAdminConfig } from './config.ts';
+import { readRuntimeConfig, readDatabaseConfig } from './config.ts';
 import { createApp } from './app.ts';
 import { createAdminApp } from './admin/app.ts';
+import { createAdminCredentials } from './admin/auth.ts';
 import { createDatabase, initializeDatabase } from './database/surreal.ts';
 import { createDatabaseMemory } from './database/memory.ts';
 
@@ -10,7 +11,7 @@ import { createCatalog } from './database/catalog.ts';
 import { createShortMemory } from './short-memory/service.ts';
 
 const config = readRuntimeConfig();
-const adminAuth = readAdminConfig();
+const adminAuth = { ...createAdminCredentials(), publicOrigin: config.adminPublicOrigin };
 const db = createDatabase(readDatabaseConfig());
 await initializeDatabase(db);
 const { tsp, tasks, serialize } = await createDatabaseMemory(db);
@@ -22,7 +23,11 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
   debug('service.listening', { host: config.host, port: info.port });
 });
 const adminServer = serve({ fetch: admin.fetch, hostname: config.host, port: config.adminPort }, info => {
-  debug('admin.listening', { url: 'http://127.0.0.1:' + info.port });
+  const localOrigin = 'http://127.0.0.1:' + info.port;
+  debug('admin.listening', { url: localOrigin });
+  // Intentional exception for the private operator console only; never call debug() with credentials.
+  console.log('Dashboard authorization: ' + localOrigin + '/?token=' + adminAuth.token);
+  if (adminAuth.publicOrigin) console.log('Dashboard authorization: ' + adminAuth.publicOrigin + '/?token=' + adminAuth.token);
 });
 function stop(signal: string) {
   debug('service.stopping', { signal });
