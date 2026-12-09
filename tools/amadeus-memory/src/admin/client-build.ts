@@ -6,7 +6,7 @@ export const pages = {
   '/debug': { title:'DEBUG Terminal', description:'Local diagnostics · Read-only · Last 500 events on server.', entry:'plugins/debug.ts' },
 } as const;
 export type Page = keyof typeof pages;
-export type ClientBuild = { shell: string; pages: Record<Page,string> };
+export type ClientBuild = { shell: string; shellCss: string[]; pages: Record<Page,string> };
 export const buildFile = 'client-plugins.json';
 export const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|ttf|png|svg|webp|ico|jpe?g|gif|avif|wasm)$/;
 
@@ -14,6 +14,8 @@ export function isClientBuild(value: unknown): value is ClientBuild {
   if (!value || typeof value !== 'object') return false;
   const build = value as Partial<ClientBuild>;
   const js = (path: unknown) => typeof path === 'string' && assetPath.test(path) && path.endsWith('.js');
-  return js(build.shell) && !!build.pages && typeof build.pages === 'object' &&
+  return js(build.shell) && Array.isArray(build.shellCss) &&
+    build.shellCss.every(path=>typeof path==='string' && assetPath.test(path) && path.endsWith('.css')) &&
+    !!build.pages && typeof build.pages === 'object' &&
     Object.keys(pages).every(path => js(build.pages?.[path as Page]));
 }

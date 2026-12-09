@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Context } from '@deepseek-ai/cordis';
 import { useStore } from 'zustand';
 import { pages, type Page } from '../client-build.ts';
-import { pageRegistry, pageView } from './page-plugin.ts';
+import { pageRegistry } from './page-plugin.ts';
 import { clientLoader } from './client-loader.ts';
 import { PageOutlet } from './page-outlet.tsx';
 import { Alert, IconButton, Skeleton } from './components.tsx';
@@ -22,7 +22,7 @@ function MemoryApp({ debugOnly, client }: { debugOnly: boolean; client: Context[
   const refresh = useMemoryStore(s => s.refresh);
   const open = useMemoryStore(s => s.openDetail);
   const reload = useMemoryStore(s => s.refreshMemory);
-  const notice=useStore(pageView,s=>s.notice);
+  const notice=useStore(client.view,s=>s.notice);
   const outlet=(path:Page)=><PageOutlet path={path} client={client} onOpen={open} refresh={refresh}/>;
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
     {!debugOnly && !detail && <DraftStorageNotice />}
@@ -71,7 +71,8 @@ async function boot() {
   if(!script) throw new Error('Missing client shell entry.');
   const ctx=new Context();
   await ctx.plugin(pageRegistry);
-  await ctx.plugin(clientLoader,{shell:new URL(script.src).pathname,debugOnly});
+  const shellCss=[...new Set([...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')].map(link=>new URL(link.href).pathname))].sort();
+  await ctx.plugin(clientLoader,{shell:new URL(script.src).pathname,shellCss,debugOnly});
   const client=ctx.get('amadeusClient');
   if(!client) throw new Error('Client loader not active.');
   renderer.render(<BrowserRouter><MemoryApp debugOnly={debugOnly} client={client}/></BrowserRouter>);

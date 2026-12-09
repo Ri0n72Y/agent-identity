@@ -4,7 +4,6 @@ import { useStore } from 'zustand';
 import type { Page } from '../client-build.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { PageProps } from './pages/shared.tsx';
-import { pageView } from './page-plugin.ts';
 import { Alert, Button, Skeleton } from './components.tsx';
 
 class PageBoundary extends Component<{children:ReactNode},{failed:boolean}> {
@@ -19,8 +18,8 @@ class PageBoundary extends Component<{children:ReactNode},{failed:boolean}> {
 
 /** React owns rendering only; the plugin owns its registered component. */
 export function PageOutlet({path,client,...props}:PageProps & {path:Page;client:Context['amadeusClient']}) {
-  const entry=useStore(pageView,s=>s.entries[path]);
-  const error=useStore(pageView,s=>s.errors[path]);
+  const entry=useStore(client.view,s=>s.entries[path]);
+  const error=useStore(client.view,s=>s.errors[path]);
   useEffect(()=>{void client.ensure(path);},[client,path]);
   const View=entry?.component;
   return <>

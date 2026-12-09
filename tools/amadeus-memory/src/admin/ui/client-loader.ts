@@ -1,12 +1,12 @@
 import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis';
 import { isClientBuild, type ClientBuild, type Page } from '../client-build.ts';
-import { pageView } from './page-plugin.ts';
+import type {} from './page-plugin.ts';
 
-type Client = { ensure(path: Page, retry?: boolean): Promise<void> };
+type Client = { view:Context['amadeusPages']['view']; ensure(path: Page, retry?: boolean): Promise<void> };
 declare module '@deepseek-ai/cordis' {
   interface Context { amadeusClient: Client }
 }
-type Config = { shell: string; debugOnly: boolean };
+type Config = { shell: string; shellCss: string[]; debugOnly: boolean };
 type Loaded = { url: string; fiber: Fiber };
 
 /** Browser-native ESM resolves code. Cordis alone owns plugin lifetimes. */
@@ -14,6 +14,7 @@ export const clientLoader = {
   name:'amadeus-client-loader',
   inject:['amadeusPages'],
   apply(ctx: Context, config: Config) {
+    const pageView=ctx.amadeusPages.view;
     const abort=new AbortController();
     const loaded=new Map<Page,Loaded>();
     const requested=new Set<Page>();
@@ -23,7 +24,7 @@ export const clientLoader = {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     function error(path:Page,message:string) {
-      pageView.setState(s=>({errors:{...s.errors,[path]:message}}));
+      pageView.setState(s=>(s.errors[path]??'')===message?s:({errors:{...s.errors,[path]:message}}));
     }
     function serial(work:()=>Promise<void>) {
       const next=queue.then(async()=>{if(!abort.signal.aborted) await work();});
@@ -34,7 +35,9 @@ export const clientLoader = {
     async function replace(path:Page) {
       const url=build?.pages[path];
       const old=loaded.get(path);
-      if(!url || old?.url===url || failed.get(path)===url) return;
+      if(!url) return;
+      if(old?.url===url) {failed.delete(path);error(path,'');return;}
+      if(failed.get(path)===url) return;
       // Fetch/link/evaluate before touching the working fiber, as in DSH.
       let plugin: Plugin;
       try {
@@ -56,7 +59,7 @@ export const clientLoader = {
         if(abort.signal.aborted) return;
         // Alpha Cordis no longer has registry.replace(). Use native disposal
         // and ctx.plugin; its service injection owns dependency cascades.
-        fiber=ctx.plugin(plugin);
+        fiber=ctx.plugin(plugin,{});
         await fiber.await();
         if(!pageView.getState().entries[path]) throw new Error('Page plugin did not register.');
         loaded.set(path,{url,fiber});
@@ -80,7 +83,7 @@ export const clientLoader = {
         if(abort.signal.aborted) return;
         // Shell entry hash includes its static import closure. Do not mix
         // incompatible React/Cordis/Store generations in the same document.
-        if(next.shell!==config.shell) {
+        if(next.shell!==config.shell || [...next.shellCss].sort().join('\n')!==config.shellCss.join('\n')) {
           pageView.setState({notice:'应用基础模块已更新。当前界面继续使用原版本；保存草稿后可手动刷新。'});
         } else {
           build=next;
@@ -105,7 +108,7 @@ export const clientLoader = {
         else await replace(path);
       });
     };
-    ctx.provide('amadeusClient',{ensure});
+    ctx.provide('amadeusClient',{view:pageView,ensure});
     ctx.effect(()=>{
       async function poll() {
         await serial(reconcile);

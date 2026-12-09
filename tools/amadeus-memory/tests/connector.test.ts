@@ -221,6 +221,8 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal(buildResponse.headers.get('Cache-Control'),'no-store');
   const build=await buildResponse.json() as import('../src/admin/client-build.ts').ClientBuild;
   assert.ok(html.includes(build.shell));
+  assert.ok(build.shellCss.length>0);
+  for(const path of build.shellCss) {assert.ok(html.includes(path));assert.ok(assets.includes(path));}
   assert.equal(new Set(Object.values(build.pages)).size,4);
   for(const path of Object.values(build.pages)) assert.ok(assets.includes(path));
   assert.equal((await local('/debug')).status, 200);
