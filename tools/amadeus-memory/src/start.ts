@@ -6,7 +6,6 @@ import { createAdminCredentials } from './admin/auth.ts';
 import { createDatabase } from './database/surreal.ts';
 import { createWriteState } from './database/write-state.ts';
 import { dispatch } from './runtime/http.ts';
-import { installLiveReload } from './runtime/live.ts';
 import type { Runtime } from './runtime/contracts.ts';
 
 const config=readRuntimeConfig();
@@ -22,7 +21,7 @@ const host=await ctx.use({name:'amadeus-host',apply(ctx:Context){ctx.provide('am
 if(host.state!==FiberState.ACTIVE) throw new Error('Memory host initialization failed.');
 
 const live=process.env.MEMORY_LIVE==='1';
-const reload=live?await installLiveReload(ctx):undefined;
+const reload=live?await (await import('./runtime/live.ts')).installLiveReload(ctx):undefined;
 // Dynamic component entry imports are intentional: static imports from the
 // main module would turn their dependency graph into non-reloadable host code.
 const memory=await ctx.use(await import('./plugins/memory.ts'));

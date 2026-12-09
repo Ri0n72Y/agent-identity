@@ -11,7 +11,7 @@
     "start": "node src/start.ts",
     "check": "node src/check.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts",
+    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts && node --expose-internals --test tests/live-runtime.test.ts",
     "migrate": "node src/database/migrate.ts",
     "check:short": "node src/check-short.ts --disposable",
     "build:admin": "esbuild src/admin/ui/main.tsx --bundle --minify --jsx=automatic --outdir=dist/admin --entry-names=memory --define:process.env.NODE_ENV=\\\"production\\\""

@@ -1,8 +1,9 @@
 # Amadeus Memory
 
-Private, harness-independent memory service. Node.js 26, pnpm 12.26.0, TypeScript, Hono, Zod, Axios, SurrealDB 4.0.2 / SurrealKV. Sites only forwards authenticated HTTP; the service is the memory source of truth. The current PR is a deployment draft, not a running-service upgrade.
+Private, harness-independent memory service. Node.js 26, pnpm 12.26.0, TypeScript, Cordis 4, Hono, Zod, Axios, SurrealDB 4.0.2 / SurrealKV. Sites only forwards authenticated HTTP; the service is the memory source of truth. The current PR is a deployment draft, not a running-service upgrade.
 
 - [DEPLOYMENT.md](DEPLOYMENT.md): Docker Compose, migration from old JSON, restart, backup and cutover.
+- [LIVE-RUNTIME.md](LIVE-RUNTIME.md): Cordis composition, explicit live updates and immutable release boundaries.
 - [SHORT-MEMORY.md](SHORT-MEMORY.md): Task lazy compression, daily Diary and Short Memory, management panel and acceptance.
 - [sites-prompt.md](sites-prompt.md): complete nine-tool contract, including TSP identity, metadata and pagination.
 - [AGENTS.md](AGENTS.md): current engineering constraints.
@@ -17,6 +18,8 @@ docker compose up -d --build --wait
 ```
 
 On the Linux server, keep the named volume on SSD-backed Docker storage, put logical exports on the mounted HDD, and use `bash ops/backup.sh /actual/hdd/mountpoint` after migration. Both containers have bounded local logs; see DEPLOYMENT.md for disk checks, restore and systemd timer examples. Use the stable production project name `amadeus-memory`; test projects use separate names and credentials. For existing memory, follow the offline import steps in DEPLOYMENT.md instead of starting a new production service before migration. Database port is not published; API/admin host loopback ports 3182/3183 by default; optional compose.lan.yaml binds Dashboard to an explicit private IPv4 with a separate token. API bearer auth; Dashboard GET /?token=... exchanges the per-startup launch token for a signed cookie, then redirects to /. The independent token and signing key are generated in memory on every process startup; retrieve the authorization URLs from the private startup console (Docker logs), never the DEBUG stream. Restart invalidates both old token and cookies. No configured admin secret. Blank ADMIN_PUBLIC_ORIGIN keeps loopback-only access; optional configured HTTPS Dashboard hostname can use the web-managed Tunnel, separate from the existing MCP hostname. See DEPLOYMENT.md. Do not paste credentials or expose raw logs.
+
+For frequent updates during active development, use the optional `compose.live.yaml` overlay and `ops/reload.sh` after the initial Cordis image build. The normal image remains self-contained. See [LIVE-RUNTIME.md](LIVE-RUNTIME.md) for the commands and limitations.
 
 ## Memory model
 

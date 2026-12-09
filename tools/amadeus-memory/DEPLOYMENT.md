@@ -167,6 +167,10 @@ The override adds only the explicit LAN IP:3183 mapping; the original loopback m
 
 Export a logical backup first. Rebuild only memory with the same named volume; initializeDatabase creates the new diary table without deleting the old short_memory table. No automatic conversion of a rolling index into a dated diary, no fabricated historical override, and no changes to original Task/TSP content or IDs. Startup backfills missing createdAt from Snowflake allocation time and leaves the previous updatedAt unknown (null). New writes use the backend clock; take the backup before running this migration. Update Sites to the new contract after the service is available. Set MEMORY_TIME_ZONE explicitly if the default Asia/Shanghai is unsuitable; changing it later changes raw date membership and may require manually revising previously created diaries. Verify date/range and raw reads with real records before writing diaries.
 
+### Active-development live mode
+
+After the Cordis dependency lockfile is generated and committed, the first upgrade requires a complete Memory image rebuild. Subsequent compatible application/UI updates can use the read-only source/asset mounts in compose.live.yaml and the local `ops/reload.sh` command. Keep the same Compose project and database volume, and include compose.lan.yaml if LAN is enabled. See [LIVE-RUNTIME.md](LIVE-RUNTIME.md) for exact commands and restart-required boundaries; do not send HUP to a non-live process.
+
 ## Acceptance and operation
 
 Before directing the existing tunnel to the new service:

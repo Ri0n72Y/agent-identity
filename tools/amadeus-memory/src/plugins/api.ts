@@ -11,5 +11,5 @@ export function apply(ctx:Context) {
   const {config,db}=ctx.amadeusRuntime;
   const {tsp,tasks,short,catalog}=ctx.amadeusMemory;
   const app=createApp(tsp,tasks,config.key,debug,async()=>{await db.query('RETURN 1;');},{short,catalog});
-  ctx.provide('amadeusApi',{fetch:request=>app.fetch(request)});
+  ctx.provide('amadeusApi',{fetch:(request:Request)=>app.fetch(request)});
 }

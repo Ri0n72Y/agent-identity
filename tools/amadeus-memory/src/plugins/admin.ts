@@ -10,5 +10,5 @@ export async function apply(ctx:Context) {
   const {config,auth}=ctx.amadeusRuntime;
   const {tsp,tasks,short,catalog}=ctx.amadeusMemory;
   const app=await createAdminApp(config.adminPort,auth,{tsp,tasks,short,catalog});
-  ctx.provide('amadeusAdmin',{fetch:request=>app.fetch(request)});
+  ctx.provide('amadeusAdmin',{fetch:(request:Request)=>app.fetch(request)});
 }
