@@ -32,6 +32,7 @@ if([memory,api,admin].some(fiber=>fiber.state!==FiberState.ACTIVE) ||
     !ctx.get('amadeusApi') || !ctx.get('amadeusAdmin'))
   throw new Error('Memory components failed to initialize.');
 
+reload?.start();
 const server=serve({fetch:dispatch(ctx,'amadeusApi'),hostname:config.host,port:config.port},info=>{
   debug('service.listening',{host:config.host,port:info.port});
 });
