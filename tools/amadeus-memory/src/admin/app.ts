@@ -55,10 +55,8 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
     // Only hashed build products, never sourcemaps, nested paths or arbitrary files.
     if (!/^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|png|svg|webp|ico|jpe?g|gif|avif|wasm)$/.test(c.req.path)) return c.notFound();
     await next();
-  }, serveStatic({
-    root: fileURLToPath(dist),
-    onFound: (_path, c) => c.header('Cache-Control', 'private, max-age=31536000, immutable'),
-  }));
+    if (c.res.ok) c.header('Cache-Control', 'private, max-age=31536000, immutable');
+  }, serveStatic({ root: fileURLToPath(dist) }));
   app.get('/logs', c => {
     const raw = c.req.query('after') ?? '0';
     const after = Number(raw);
