@@ -17,11 +17,15 @@
     "build:admin": "esbuild src/admin/ui/main.tsx --bundle --minify --jsx=automatic --outdir=dist/admin --entry-names=memory --define:process.env.NODE_ENV=\\\"production\\\""
   },
   "dependencies": {
+    "@cordisjs/fs": "2.0.0-rc.1",
+    "@cordisjs/fs-node": "1.0.0-rc.0",
+    "@cordisjs/hmr": "2.0.0-rc.1",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "axios": "^1.22.0",
+    "cordis": "4.0.0-rc.14",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   },

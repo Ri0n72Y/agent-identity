@@ -1,39 +1,63 @@
+import { Context, FiberState } from 'cordis';
 import { debug } from './debug.ts';
 import { serve } from '@hono/node-server';
 import { readRuntimeConfig, readDatabaseConfig } from './config.ts';
-import { createApp } from './app.ts';
-import { createAdminApp } from './admin/app.ts';
 import { createAdminCredentials } from './admin/auth.ts';
-import { createDatabase, initializeDatabase } from './database/surreal.ts';
-import { createDatabaseMemory } from './database/memory.ts';
+import { createDatabase } from './database/surreal.ts';
+import { createWriteState } from './database/write-state.ts';
+import { dispatch } from './runtime/http.ts';
+import { installLiveReload } from './runtime/live.ts';
+import type { Runtime } from './runtime/contracts.ts';
 
-import { createCatalog } from './database/catalog.ts';
-import { createShortMemory } from './short-memory/service.ts';
-
-const config = readRuntimeConfig();
-const adminAuth = { ...createAdminCredentials(), publicOrigin: config.adminPublicOrigin, lanOrigin: config.adminLanOrigin };
-const db = createDatabase(readDatabaseConfig());
+const config=readRuntimeConfig();
+const auth={...createAdminCredentials(),publicOrigin:config.adminPublicOrigin,lanOrigin:config.adminLanOrigin};
+const db=createDatabase(readDatabaseConfig());
+// Initialization is a startup-only operation, not a reloadable migration.
+const {initializeDatabase}=await import('./database/initialize.ts');
 await initializeDatabase(db);
-const { tsp, tasks, serialize } = await createDatabaseMemory(db);
-const catalog = createCatalog(db);
-const short = createShortMemory(db, catalog, serialize, config.memoryTimeZone);
-const app = createApp(tsp, tasks, config.key, debug, async () => { await db.query('RETURN 1;'); }, { short, catalog });
-const admin = await createAdminApp(config.adminPort, adminAuth, { tsp, tasks, short, catalog });
-const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, info => {
-  debug('service.listening', { host: config.host, port: info.port });
+const writer=await createWriteState(db);
+const runtime:Runtime={config,auth,db,writer};
+const ctx=new Context();
+const host=await ctx.use({name:'amadeus-host',apply(ctx:Context){ctx.provide('amadeusRuntime',runtime);}});
+if(host.state!==FiberState.ACTIVE) throw new Error('Memory host initialization failed.');
+
+const live=process.env.MEMORY_LIVE==='1';
+const reload=live?await installLiveReload(ctx):undefined;
+// Dynamic component entry imports are intentional: static imports from the
+// main module would turn their dependency graph into non-reloadable host code.
+const memory=await ctx.use(await import('./plugins/memory.ts'));
+const api=await ctx.use(await import('./plugins/api.ts'));
+const admin=await ctx.use(await import('./plugins/admin.ts'));
+if([memory,api,admin].some(fiber=>fiber.state!==FiberState.ACTIVE) ||
+    !ctx.get('amadeusApi') || !ctx.get('amadeusAdmin'))
+  throw new Error('Memory components failed to initialize.');
+
+const server=serve({fetch:dispatch(ctx,'amadeusApi'),hostname:config.host,port:config.port},info=>{
+  debug('service.listening',{host:config.host,port:info.port});
 });
-const adminServer = serve({ fetch: admin.fetch, hostname: config.host, port: config.adminPort }, info => {
-  const localOrigin = 'http://127.0.0.1:' + info.port;
-  debug('admin.listening', { url: localOrigin });
-  // Intentional exception for the private operator console only; never call debug() with credentials.
-  console.log('Dashboard authorization: ' + localOrigin + '/?token=' + adminAuth.token);
-  if (adminAuth.publicOrigin) console.log('Dashboard authorization: ' + adminAuth.publicOrigin + '/?token=' + adminAuth.token);
-  if (adminAuth.lanOrigin) console.log('Dashboard authorization: ' + adminAuth.lanOrigin + '/?token=' + adminAuth.lanToken);
+const adminServer=serve({fetch:dispatch(ctx,'amadeusAdmin'),hostname:config.host,port:config.adminPort},info=>{
+  const localOrigin='http://127.0.0.1:'+info.port;
+  debug('admin.listening',{url:localOrigin});
+  // Credentials are printed only once per process, never via debug().
+  console.log('Dashboard authorization: '+localOrigin+'/?token='+auth.token);
+  if(auth.publicOrigin) console.log('Dashboard authorization: '+auth.publicOrigin+'/?token='+auth.token);
+  if(auth.lanOrigin) console.log('Dashboard authorization: '+auth.lanOrigin+'/?token='+auth.lanToken);
 });
-function stop(signal: string) {
-  debug('service.stopping', { signal });
-  adminServer.close();
-  server.close(() => debug('service.stopped', { signal }));
+let stopping=false;
+async function stop(signal:string) {
+  if(stopping) return;
+  stopping=true;
+  debug('service.stopping',{signal});
+  // Stop accepting requests, then wait for accepted HTTP requests and any
+  // outstanding reconcile before disposing components and the host provider.
+  const drained=Promise.all([server,adminServer].map(listener=>new Promise<void>((resolve,reject)=>listener.close(error=>error?reject(error):resolve()))));
+  try {
+    await Promise.all([drained,reload?.stop()]);
+    await Promise.all([api.dispose(),admin.dispose()]);
+    await memory.dispose();
+    await host.dispose();
+    debug('service.stopped');
+  } catch {debug('service.stop_failed');process.exitCode=1;}
 }
-process.once('SIGINT', () => stop('SIGINT'));
-process.once('SIGTERM', () => stop('SIGTERM'));
+process.once('SIGINT',()=>void stop('SIGINT'));
+process.once('SIGTERM',()=>void stop('SIGTERM'));

@@ -4,7 +4,7 @@ import { debug } from '../debug.ts';
 import type { Database } from './surreal.ts';
 import { storedRecordSchema, recordSchema, getSchema, maxTspSummaryBytes } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
-import { nextTurnId } from '../tsp/identity.ts';
+import type { WriteState } from './write-state.ts';
 import { buildTurn, normalizeIdentifiedTurn } from '../tsp/time.ts';
 import type { TspPage, TspService } from '../tsp/service.ts';
 import { taskSummarySchema, setTaskSummarySchema, getTaskSummarySchema, taskRefs, projectedTaskSchema, projectTask, expandedTaskLists } from '../task-summary/protocol.ts';
@@ -59,17 +59,9 @@ function page(rows: StoredTurn[], limit: number, metadata: boolean): TspPage {
     : { records: records.reverse(), nextBeforeTurn: more ? oldest!.turn : null };
 }
 
-export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspService; tasks: TaskSummaryService; serialize: <T>(work: () => Promise<T>) => Promise<T> }> {
-  // Retain the existing worker-zero allocator: one application writer per database.
-  // A unique index and CREATE (not UPSERT) reject allocation collisions.
-  const latest = await db.rows('SELECT orderKey FROM tsp ORDER BY orderKey DESC LIMIT 1;');
-  let last = latest.length ? BigInt((latest[0] as { orderKey: string }).orderKey) : 0n;
-  let pending: Promise<unknown> = Promise.resolve();
-  function serialize<T>(work: () => Promise<T>): Promise<T> {
-    const result = pending.then(work);
-    pending = result.then(() => undefined, () => undefined);
-    return result;
-  }
+/** @summary Compose replaceable memory operations around the single host-owned writer. */
+export function createDatabaseMemory(db: Database, state: WriteState): { tsp: TspService; tasks: TaskSummaryService; serialize: WriteState['serialize'] } {
+  const {serialize,allocateTurnId}=state;
   async function byId(turnId: string) {
     return (await db.rows('SELECT ' + turnFields + ' FROM type::record("tsp", $id);', { id: turnId })).map(decodeTurn)[0];
   }
@@ -87,7 +79,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
         if (previous?.source && original.source && previous.source !== original.source)
           throw new FileError(409, 'Source conflicts with the existing Turn; use a distinct Session ID.');
         // Reserve before the write: an uncertain outcome must never reuse an ID.
-        const turnId = previous?.turnId ?? (last = nextTurnId(last)).toString();
+        const turnId = previous?.turnId ?? allocateTurnId();
         const record = buildTurn(original, turnId, previous);
         if (record === previous) return turnId;
         const bytes = checkSize(record);
