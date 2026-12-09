@@ -16,7 +16,7 @@ export function debugLog(ctx:Context):DebugLog {
 // The wire boundary preserves Cordis' message and arguments, not a formatted line.
 // Never serialize arbitrary framework objects, getters, request bodies or raw errors.
 function redact(value:string) {
-  for(const key of ['LOCAL_API_KEY','SURREAL_PASS','SURREAL_USER']) {
+  for(const key of ['LOCAL_API_KEY','SURREAL_PASS']) {
     const secret=process.env[key];
     if(secret) value=value.replaceAll(secret,'[redacted]');
   }

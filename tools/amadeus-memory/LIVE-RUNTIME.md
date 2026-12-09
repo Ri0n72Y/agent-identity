@@ -2,7 +2,7 @@
 
 ## Composition
 
-Cordis is the application substrate, not a plugin manager embedded in a separate application host. The root entry `src/start.ts` creates a Context, mounts components via the official ctx.use API, and disposes their fibers in reverse order on process shutdown. It owns no database client, listener, credentials, ID allocator, memory service or diagnostics buffer. No cross-plugin aggregate runtime object.
+Cordis is the application substrate, not a plugin manager embedded in a separate application host. The root entry `src/start.ts` creates a Context, mounts components via the official ctx.use API, and delegates shutdown to the root fiber after stopping reload and draining HTTP. It owns no database client, listener, credentials, ID allocator, memory service or diagnostics buffer. No cross-plugin aggregate runtime object.
 
 The composition currently uses explicit TypeScript rather than a YAML profile. DSH uses a thin launcher and Loader-configured plugin composition; upstream rc.14 replaces the older Loader with Spec/Group/Include components. If a configurable plugin set or deployment profiles are needed later, use those official components rather than building another loader. There is no need for profile configuration or a plugin marketplace to support the current fixed deployment.
 
@@ -11,26 +11,26 @@ All application services are mounted components:
 | Component (src/plugins/) | Injects | Provides / owns |
 | --- | --- | --- |
 | config | — | validated runtime configuration |
-| diagnostics | — | bounded DEBUG stream |
-| database | config, diagnostics | SurrealDB client and startup initialization |
+| diagnostics | — | configuration of native Cordis logger and stdout exporter |
+| database | config | SurrealDB client and startup initialization |
 | writer | database | single mutation queue and Snowflake reservations |
 | auth | config | Dashboard launch credentials and signing key |
-| tsp | database, writer, diagnostics | TSP operations |
-| task | database, writer, diagnostics | Task operations |
+| tsp | database, writer | TSP operations |
+| task | database, writer | Task operations |
 | catalog | database | deterministic query operations |
-| short-memory | database, writer, catalog, config, diagnostics | Diary and daily recovery |
-| api | config, database, diagnostics, tsp, task, catalog, short-memory | authenticated Hono API handler |
-| admin | config, auth, diagnostics, tsp, task, catalog, short-memory | independently authenticated Hono Dashboard handler |
-| http | config, auth, diagnostics | two HTTP listeners |
-| live (optional) | std:hmr, diagnostics | operator-triggered reload lifecycle |
+| short-memory | database, writer, catalog, config | Diary and daily recovery |
+| api | config, database, tsp, task, catalog, short-memory | authenticated Hono API handler |
+| admin | config, auth, tsp, task, catalog, short-memory | independently authenticated Hono Dashboard handler |
+| http | config, auth | two HTTP listeners |
+| live (optional) | std:hmr | operator-triggered reload lifecycle |
 
 The official fs, fs-node and hmr components are mounted only in live mode. Cordis packages remain pinned from the v4.0.0-rc.14 release: cordis 4.0.0-rc.14, @cordisjs/fs 2.0.0-rc.1, @cordisjs/fs-node 1.0.0-rc.0 and @cordisjs/hmr 2.0.0-rc.1.
 
-Each component declares its dependencies with inject and exposes services with ctx.provide. Plugin-owned effects (HTTP sockets and signal handlers) register a disposer with ctx.effect. Pure helpers, schemas, and domain operations remain ordinary functions inside their owning components; no artificial plugin per function. Standalone legacy CLI/tests can still use the existing direct factory APIs and their own diagnostic fallback, but the live composition uses the diagnostics service.
+Each component declares its dependencies with inject and exposes services with ctx.provide. Plugin-owned effects (HTTP sockets and signal handlers) register a disposer with ctx.effect. Pure helpers, schemas, and domain operations remain ordinary functions inside their owning components; no artificial plugin per function. Domain factories keep their existing DebugLog callback signature, adapted to ctx.logger; direct legacy CLI/tests use a standalone Cordis Context when necessary. The diagnostics component configures Cordis' existing bounded buffer and native exporter. /logs projects native Message fields (sn, ts, name, type, level, args), omits Fiber references and redacts sensitive arguments for transport. The browser formats messages with Cordis Logger.format and adds presentation colors; no parallel log buffer, sequence counter, custom event parser or diagnostics injection service.
 
-Long-lived providers are also plugins, not a parallel application kernel. The writer, database, auth, config, diagnostics, HTTP and live-trigger providers are deliberately not replaced in routine source reloads. Their lifecycle ownership is independent from whether a change can safely be applied online. Startup migration is dynamically imported inside the database provider to avoid turning a mutable TSP schema into a static reload dependency of the database and writer.
+Long-lived providers are also plugins, not a parallel application kernel. The writer, database, auth, config, diagnostics, HTTP and live-trigger providers are deliberately not replaced in routine source reloads. Their lifecycle ownership is independent from whether a change can safely be applied online. The process-lifetime component entries are statically imported by start.ts; Cordis HMR automatically protects their full static dependency closure as hostModules. Mutable component entries are dynamically imported. There is no manually maintained module protection list. Startup migration and its actual schema/time/identity dependencies consequently require a restart if changed. This is deliberate rather than breaking static dependency links merely to enable a wider reload.
 
-The HTTP component does not inject the replaceable API/admin services, which would cause a socket rebind when their provider changes. It resolves the currently active handler via the root Context's ctx.get once per request. Existing handlers capture plain functions and the long-lived services, not an inactive context. This intentional dynamic dispatch boundary is separate from ordinary reactive injection. Do not modify the compiled Hono router or register duplicate listeners. During shutdown dispose live first (await reconciliation), HTTP second (drain accepted requests), then the dependent components and providers.
+The HTTP component does not inject the replaceable API/admin services, which would cause a socket rebind when their provider changes. It resolves the currently active handler via the root Context's ctx.get once per request. Existing handlers capture plain functions and the long-lived services, not an inactive context. This intentional dynamic dispatch boundary is separate from ordinary reactive injection. Do not modify the compiled Hono router or register duplicate listeners. During shutdown dispose live first (await reconciliation), HTTP second (drain accepted requests), then dispose the root fiber; Cordis orders the remaining providers and dependents. No application-owned fiber registry or generic reverse-disposal stack.
 
 References:
 
@@ -71,19 +71,19 @@ The script checks that the running container is in live mode and has the same pa
 
 ```sh
 docker compose -p amadeus-memory logs --no-log-prefix --tail=80 memory |
-  grep -E '"event":"live\.(ready|reload[^"]*|unchanged|restart_required)"'
+  grep -F '"name":"amadeus-live"'
 ```
 
-The live component compares content hashes of backend source, HTML and built assets against the last fully applied generation. It calls the official HMR reconcile on changed absolute paths; changed UI assets invalidate only the admin entry. Prompt files are read on demand, so prompt-only edits need no reloaded component. Watch mode is disabled intentionally: intermediate git checkout/build states must not be activated. Concurrent HUP signals while a reconciliation is running are rejected as busy; invoke again after completion. Successful reload preserves the original process, port bindings, Cookie signing key, token lifetime, writer and DEBUG buffer. Refresh the browser for a new frontend; no new authorization is required while the old Cookie is valid.
+The live component compares content hashes of backend source, HTML and built assets against the last fully applied generation. This only discovers changed roots for explicit reload (no second dependency graph or module cache). Before applying, it consults the actual HMR hostModules set to reject a change to protected modules as one operation. It calls the official HMR reconcile on changed absolute paths; changed UI assets invalidate only the admin entry. Prompt files are read on demand, so prompt-only edits need no reloaded component. Watch mode is disabled intentionally: intermediate git checkout/build states must not be activated. Concurrent HUP signals while a reconciliation is running are rejected as busy; invoke again after completion. Successful reload preserves the original process, port bindings, Cookie signing key, token lifetime, writer and DEBUG buffer. Refresh the browser for a new frontend; no new authorization is required while the old Cookie is valid.
 
-`live.reload.complete` or `live.unchanged` means reconciliation succeeded or no reload was needed. `live.restart_required` means a process-lifetime provider or startup/composition file changed; no component update is attempted. `live.reload_failed` means at least one component did not apply or the reload could not complete. Upstream HMR retains the old component on import failure, but **does not roll back an apply failure**: a failed or pending component may be unavailable, returning 503 from its listener until corrected. New requests may see a brief 503 during a normal replacement; accepted requests use their previous handler, and the shared queue still serializes writes. Do not blindly retry an uncertain mutation. Correct the code and run the reload script again (or revert the change and reload); attempted roots are retained for retry. Multiple independent components may settle separately. No claim of globally atomic or zero-downtime updates.
+`live.reload.complete` or `live.unchanged` means reconciliation succeeded or no reload was needed. `live.restart_required` means a process-lifetime provider or startup/composition file changed; no component update is attempted. `live.reload_failed` means at least one component did not apply or the reload could not complete. Upstream HMR retains the old component on import failure, but **does not roll back an apply failure**: a failed or pending component may be unavailable, returning 503 from its listener until corrected. New requests may see a brief 503 during a normal replacement; accepted requests use their previous handler, and the shared queue still serializes writes. Do not blindly retry an uncertain mutation. Correct the code and run the reload script again (or revert the change and reload); attempted roots are retained for retry. Registered fibers are inspected through Cordis' registry, not an application-maintained list. Previously failed fibers are explicitly retried with native fiber.update(fiber.config, true), which clears FAILED; Cordis decides the order of dependency activation. No manual restart of healthy consumers. Multiple independent components may settle separately. No claim of globally atomic or zero-downtime updates.
 
 ## Restart boundaries
 
-Changes to the composition entry, runtime contracts/dispatch, config, diagnostics, database client/startup migration, writer/identity allocator, auth, HTTP listener or live-trigger component, dependency/lockfile changes, Node version, Docker/Compose/network/environment changes or database schema migrations require a planned image rebuild/restart. The live component rejects explicit changes to these protected providers and their resource implementations; upstream HMR may additionally report unsupported modules. Do not use hot updates for incompatible schema or API transitions. At a stable milestone rebuild the immutable image from the accepted revision, remove the live overlay and keep the same database volume.
+Changes to the static import graph of the composition entry, including transitive dependencies of process-lifetime plugins, require a planned image rebuild/restart. Cordis identifies this graph automatically. Changes to dependencies/lockfile, Node version, Docker/Compose/network/environment or incompatible schema migrations likewise require a restart. Upstream HMR may additionally report unsupported modules. Do not use hot updates for incompatible schema or API transitions. At a stable milestone rebuild the immutable image from the accepted revision, remove the live overlay and keep the same database volume.
 
 ## Verification
 
-Run pnpm typecheck and pnpm test after lockfile generation. The live-runtime test uses real Cordis HMR against a temporary dynamically imported service component and its reactive handler consumer, stable dispatch, an in-flight request, an unrelated handler and an invalid-import/recovery cycle. It does not use the production database.
+Run pnpm typecheck and pnpm test after lockfile generation. The live-runtime test uses real Cordis HMR against a temporary dynamically imported service component and its reactive handler consumer, stable dispatch, an in-flight request, an unrelated handler, protected host module rejection, an invalid-import/recovery cycle and FAILED consumer recovery via native fiber.update. Existing admin HTTP acceptance checks native framework and business messages in the same log stream, including credential redaction. It does not use the production database.
 
 On the target server first check authenticated health, existing TSP and Task reads, Dashboard authorization and the current container ID. Apply an actual harmless UI improvement, then a compatible backend improvement. After each change check the reload result, old browser authorization, same container ID/start time, updated behavior and the DEBUG stream. For actual writes use only real memory or an explicitly isolated database; never create artificial production records. Confirm that the same writer remains in use and no record IDs or existing content change as a side effect of reload. Do not claim actual HMR, database or LAN acceptance from static analysis alone.

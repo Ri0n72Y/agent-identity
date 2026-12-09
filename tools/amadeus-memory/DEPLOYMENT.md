@@ -20,7 +20,7 @@ docker info --format '{{.DockerRootDir}}'
 docker volume inspect amadeus-memory_memory-data --format '{{.Mountpoint}}'
 ```
 
-The volume inspection is expected to succeed only after Compose has created it. On a dedicated Linux server, arrange Docker startup at boot, disable unintended sleep/hibernation, and verify SSH access and HDD mounting after reboot. Keep `.env` outside Git and restrict it to the service operator (mode 0600). Both containers use Docker's local log driver (10 MB per file, 3 files per container); the bounded in-memory DEBUG stream is unchanged. Monitor free disk space, container health and actual memory usage before setting resource limits. No GPU is required by Memory.
+The volume inspection is expected to succeed only after Compose has created it. On a dedicated Linux server, arrange Docker startup at boot, disable unintended sleep/hibernation, and verify SSH access and HDD mounting after reboot. Keep `.env` outside Git and restrict it to the service operator (mode 0600). Both containers use Docker's local log driver (10 MB per file, 3 files per container); the DEBUG stream reads Cordis' bounded native logger buffer. Monitor free disk space, container health and actual memory usage before setting resource limits. No GPU is required by Memory.
 
 ## Isolated acceptance before production
 
