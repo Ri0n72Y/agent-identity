@@ -58,7 +58,7 @@ export async function apply(ctx:Context) {
     const next=await snapshot();
     const changed=[...new Set([...baseline.keys(),...next.keys()])].filter(path=>baseline.get(path)!==next.get(path));
     if(changed.some(restartRequired)) {
-      debug('live.restart_required',{reason:'Host or database initialization changed.',files:changed.filter(restartRequired).map(sourcePath).join(',')});
+      debug('live.restart_required',{reason:'Process-lifetime component or database initialization changed.',files:changed.filter(restartRequired).map(sourcePath).join(',')});
       return;
     }
     const roots=new Set(retry);
@@ -71,7 +71,14 @@ export async function apply(ctx:Context) {
     for(const path of roots) retry.add(path);
     const result=await hmr!.reconcile(()=>roots);
     const failed=result.settled.filter(f=>f.state!==FiberState.ACTIVE).length;
-    const ready=Boolean(ctx.get('amadeusTsp')&&ctx.get('amadeusTasks')&&ctx.get('amadeusShort')&&ctx.get('amadeusApi')&&ctx.get('amadeusAdmin'));
+    // Reconciliation settles replaced modules. A service consumer may also
+    // be reactivating because its injection changed, without its own module
+    // being replaced. Await those existing Cordis fibers before reporting ready.
+    const consumers=[...ctx.registry.values()].flatMap(runtime=>[...runtime.fibers])
+      .filter(fiber=>['amadeus-tsp','amadeus-task','amadeus-catalog','amadeus-short-memory','amadeus-api','amadeus-admin'].includes(fiber.name));
+    await Promise.allSettled(consumers.map(fiber=>fiber.await()));
+    const ready=consumers.every(fiber=>fiber.state===FiberState.ACTIVE) &&
+      Boolean(ctx.get('amadeusTsp')&&ctx.get('amadeusTasks')&&ctx.get('amadeusCatalog')&&ctx.get('amadeusShort')&&ctx.get('amadeusApi')&&ctx.get('amadeusAdmin'));
     if(result.aborted.length||result.skipped.length||failed||!ready) {
       // Never log raw HMR errors, source lines, module exports or configuration.
       debug('live.reload_failed',{aborted:result.aborted.length,skipped:result.skipped.length,failed,ready});

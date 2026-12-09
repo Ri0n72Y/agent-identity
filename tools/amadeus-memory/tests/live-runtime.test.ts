@@ -15,7 +15,7 @@ function component(version:string) {
 export const inject=['amadeusLiveTestGate'];
 export function apply(ctx) {
   const gate=ctx.amadeusLiveTestGate;
-  ctx.provide('amadeusAdmin',{fetch:async request=>{
+  ctx.provide('amadeusLiveTestHandler',{fetch:async request=>{
     if(new URL(request.url).pathname==='/hold') {gate.entered();await gate.hold;}
     return new Response('${version}');
   }});
@@ -37,12 +37,17 @@ test('HMR replaces a handler without replacing its caller or accepted request, a
   const hmrFiber=await ctx.use(Hmr,{watch:{enabled:false,files:[],debounce:100}});
   const hmr=ctx.get('std:hmr');
   let admin:Fiber|undefined;
+  let consumer:Fiber|undefined;
   let oldRequest:Promise<Response>|undefined;
   try {
     assert.ok(hmr);
     await writeFile(file,component('v1'));
     admin=await ctx.use(await import(pathToFileURL(file).href));
     assert.equal(admin.state,FiberState.ACTIVE);
+    consumer=await ctx.use({name:'test-handler-consumer',inject:['amadeusLiveTestHandler'],apply(ctx:Context){
+      ctx.provide('amadeusAdmin',ctx.get('amadeusLiveTestHandler'));
+    }});
+    assert.equal(consumer.state,FiberState.ACTIVE);
     const fetchAdmin=dispatch(ctx,'amadeusAdmin'),fetchApi=dispatch(ctx,'amadeusApi');
     const api=ctx.get('amadeusApi');
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v1');
@@ -53,6 +58,8 @@ test('HMR replaces a handler without replacing its caller or accepted request, a
     assert.equal(updated.aborted.length,0);
     assert.equal(updated.skipped.length,0);
     assert.ok(updated.settled.length>0);
+    await consumer.await();
+    assert.equal(consumer.state,FiberState.ACTIVE);
     assert.equal(admin.state,FiberState.ACTIVE);
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v2');
     assert.equal(ctx.get('amadeusApi'),api);
@@ -67,10 +74,12 @@ test('HMR replaces a handler without replacing its caller or accepted request, a
     await writeFile(file,component('v3'));
     const recovered=await hmr.reconcile(()=>[file]);
     assert.equal(recovered.aborted.length,0);
+    await consumer.await();
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v3');
   } finally {
     hold.resolve();
     await oldRequest?.catch(()=>{});
+    await consumer?.dispose();
     await admin?.dispose();
     await hmrFiber.dispose();
     await nodeFs.dispose();
