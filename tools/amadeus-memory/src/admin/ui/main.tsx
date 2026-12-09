@@ -1,12 +1,16 @@
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import type { ReactNode } from 'react';
-import { IconButton } from './components.tsx';
-import { TspPage, TaskPage, ShortPage } from './pages.tsx';
+import { lazy, Suspense } from 'react';
+import { IconButton, Skeleton } from './components.tsx';
 import { TaskDialog, TspDialog, DraftStorageNotice } from './detail.tsx';
-import { DebugTerminal } from './terminal.tsx';
 import { useMemoryStore } from './store.ts';
 import './styles.css';
+
+const ShortPage = lazy(() => import('./pages/short.tsx'));
+const TspPage = lazy(() => import('./pages/tsp.tsx'));
+const TaskPage = lazy(() => import('./pages/task.tsx'));
+const DebugTerminal = lazy(() => import('./terminal.tsx').then(m => ({ default: m.DebugTerminal })));
 
 const pages = {
   '/': { title:'Short Memory', description:'近期记忆 · 按日读取日记和原始经历。' },
@@ -27,7 +31,7 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
   const reload = useMemoryStore(s => s.refreshMemory);
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
     {!debugOnly && !detail && <DraftStorageNotice />}
-    <Routes>
+    <Suspense fallback={<Skeleton />}><Routes>
       {debugOnly ? <>
         <Route path="/debug" element={<DebugTerminal />} />
         <Route path="*" element={<Navigate replace to="/debug" />} />
@@ -39,7 +43,7 @@ function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
         <Route path="/debug" element={<DebugTerminal />} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </>}
-    </Routes>
+    </Routes></Suspense>
     {!debugOnly && detail && (detail.type === 'task'
       ? <TaskDialog key={detail.id} />
       : <TspDialog key={detail.id} />)}

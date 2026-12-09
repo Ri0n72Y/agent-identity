@@ -2,6 +2,11 @@
 # Apply only after a complete git pull/edit. No container restart or database mutation.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+backend_only=false
+if [[ "${1:-}" == --backend-only ]]; then
+  backend_only=true
+  shift
+fi
 compose=(docker compose -p amadeus-memory -f compose.yaml "$@" -f compose.live.yaml)
 
 # The running container must actually be in live mode, with matching immutable dependencies.
@@ -14,6 +19,10 @@ if [[ "$host_hash" != "$image_hash" ]]; then
 fi
 # Use the pinned host toolchain; never install dependencies into the live container.
 pnpm typecheck
-pnpm build:admin
+# Retain older content-hashed chunks for already-open browser pages.
+# With a running Vite watcher, wait for its successful build before using --backend-only.
+if ! $backend_only; then
+  pnpm build:admin --no-emptyOutDir
+fi
 "${compose[@]}" kill -s SIGHUP memory
 echo 'Reload signal sent. Confirm live.reload.complete (or live.unchanged) in the service logs; live.reload_failed/restart_required means the change is not fully applied.'

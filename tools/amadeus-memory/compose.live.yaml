@@ -6,6 +6,21 @@ services:
       MEMORY_LIVE: "1"
     command: ["node", "--expose-internals", "src/start.ts"]
     volumes:
-      - ./src:/app/src:ro
-      - ./prompts:/app/prompts:ro
-      - ./dist/admin:/app/dist/admin:ro
+      - type: bind
+        source: ./src
+        target: /app/src
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./prompts
+        target: /app/prompts
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./dist/admin
+        target: /app/dist/admin
+        read_only: true
+        bind:
+          create_host_path: false

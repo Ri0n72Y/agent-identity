@@ -14,7 +14,8 @@
     "test": "node --test tests/connector.test.ts tests/short-memory.test.ts && node --expose-internals --test tests/live-runtime.test.ts",
     "migrate": "node src/database/migrate.ts",
     "check:short": "node src/check-short.ts --disposable",
-    "build:admin": "esbuild src/admin/ui/main.tsx --bundle --minify --jsx=automatic --outdir=dist/admin --entry-names=memory --define:process.env.NODE_ENV=\\\"production\\\""
+    "build:admin": "vite build",
+    "watch:admin": "vite build --watch --no-emptyOutDir"
   },
   "dependencies": {
     "@cordisjs/fs": "2.0.0-rc.1",
@@ -35,12 +36,12 @@
     "@types/react-dom": "19.2.2",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "esbuild": "0.25.12",
     "immer": "^11.2.9",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-router": "7.18.7",
     "typescript": "^5.9.3",
+    "vite": "^6.4.3",
     "zustand": "5.0.12"
   },
   "packageManager": "pnpm@12.26.0"

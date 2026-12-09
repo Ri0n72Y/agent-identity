@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { createAdminAuth } from './auth.ts';
 import type { AdminAuth } from './auth.ts';
@@ -37,19 +39,26 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
     diagnostics.debug('admin.request_failed', { reason: 'Management operation failed.' });
     return c.json({ error: 'Management operation failed.' }, 500);
   });
-  // Fixed local assets and explicit SPA routes only; never expose filesystem directories.
-  const html = await readFile(new URL('./memory.html', import.meta.url), 'utf8');
-  const page = memory ? html : html.replace('<body>', '<body data-debug-only="true">');
+  // Vite owns the HTML and content-hashed assets; Hono reads them on request.
+  // The only public paths here are authenticated SPA routes and generated assets.
+  const dist = new URL('../../dist/admin/', import.meta.url);
+  const index = new URL('index.html', dist);
+  await access(index);
+  await access(new URL('assets/', dist));
   for (const route of memory ? ['/', '/short', '/tsp', '/task', '/debug'] : ['/', '/debug']) {
-    app.get(route, c => c.html(page));
+    app.get(route, async c => {
+      const html = await readFile(index, 'utf8');
+      return c.html(memory ? html : html.replace('<body>', '<body data-debug-only="true">'));
+    });
   }
-  for (const [route, file, contentType] of [
-    ['/memory.js', '../../dist/admin/memory.js', 'text/javascript; charset=utf-8'],
-    ['/memory.css', '../../dist/admin/memory.css', 'text/css; charset=utf-8'],
-  ] as const) {
-    const content = await readFile(new URL(file, import.meta.url), 'utf8');
-    app.get(route, c => c.body(content, 200, { 'Content-Type': contentType }));
-  }
+  app.get('/assets/:name', async (c, next) => {
+    // Only hashed build products, never sourcemaps, nested paths or arbitrary files.
+    if (!/^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|png|svg|webp|ico|jpe?g|gif|avif|wasm)$/.test(c.req.path)) return c.notFound();
+    await next();
+  }, serveStatic({
+    root: fileURLToPath(dist),
+    onFound: (_path, c) => c.header('Cache-Control', 'private, max-age=31536000, immutable'),
+  }));
   app.get('/logs', c => {
     const raw = c.req.query('after') ?? '0';
     const after = Number(raw);

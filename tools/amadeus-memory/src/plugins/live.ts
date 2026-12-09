@@ -7,9 +7,6 @@ import type {} from '@cordisjs/hmr';
 import { debugLog } from '../debug.ts';
 
 const source=resolve(import.meta.dirname,'..');
-const assets=resolve(source,'../dist/admin');
-const adminEntry=join(source,'plugins/admin.ts');
-const adminAssets=[join(assets,'memory.js'),join(assets,'memory.css'),join(source,'admin/memory.html')];
 
 /** @summary Discover changed files for an explicit operator transaction, not module dependencies. */
 async function snapshot() {
@@ -27,7 +24,6 @@ async function snapshot() {
     }
   }
   await walk(source);
-  for(const path of adminAssets.slice(0,2)) await add(path);
   return files;
 }
 export const name='amadeus-live';
@@ -62,7 +58,7 @@ export async function apply(ctx:Context) {
       return;
     }
     const roots=new Set(retry);
-    for(const path of changed) roots.add(adminAssets.includes(path)?adminEntry:path);
+    for(const path of changed) roots.add(path);
     const previouslyFailed=new Set([...ctx.registry.values()].flatMap(runtime=>[...runtime.fibers])
       .filter(fiber=>fiber.state===FiberState.FAILED));
     if(!roots.size&&!previouslyFailed.size) {log('live.unchanged');return;}

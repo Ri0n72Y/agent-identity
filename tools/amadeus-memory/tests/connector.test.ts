@@ -1,7 +1,7 @@
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, link, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFileSystem } from '../src/filesystem/local.ts';
@@ -190,7 +190,12 @@ test('local admin serves real terminal assets and incremental logs without expos
   const unauthorized = await request('/');
   assert.equal(unauthorized.status, 401);
   assert.equal(await unauthorized.text(), 'Unauthorized');
-  assert.equal((await request('/memory.js')).status,401);
+  const assets = (await readdir(new URL('../dist/admin/assets/', import.meta.url))).map(name => '/assets/' + name);
+  assert.ok(assets.some(path => path.endsWith('.js')));
+  assert.ok(assets.some(path => path.endsWith('.css')));
+  const denied = await request(assets.find(path => path.endsWith('.js'))!);
+  assert.equal(denied.status,401);
+  assert.equal(denied.headers.get('Cache-Control'),'no-store');
   assert.equal((await request('/logs')).status,401);
   assert.equal((await request('/?token=wrong')).status,401);
   assert.equal((await request('/debug?token='+token)).status,401);
@@ -205,10 +210,28 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.ok(!signed.includes(token));
   const local = (path: string, headers: Record<string, string> = {}) =>
     request(path, {Cookie:signed.split(';')[0], ...headers});
-  assert.equal((await local('/')).status, 200);
+  const page = await local('/');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('Cache-Control'),'no-store');
+  const html = await page.text();
+  assert.match(html,/data-debug-only="true"/);
   assert.equal((await local('/debug')).status, 200);
-  assert.equal((await local('/memory.js')).status, 200);
-  assert.equal((await local('/memory.css')).status, 200);
+  // A real split build has lazy JS chunks not directly linked by the HTML.
+  assert.ok(assets.some(path => path.endsWith('.js') && !html.includes(path)));
+  assert.ok(assets.some(path => path.endsWith('.js') && html.includes(path)));
+  for (const path of assets) {
+    const response = await local(path);
+    assert.equal(response.status, 200,path);
+    assert.equal(response.headers.get('Cache-Control'),'private, max-age=31536000, immutable');
+    if(path.endsWith('.js')) assert.match(response.headers.get('Content-Type') ?? '',/javascript/);
+    if(path.endsWith('.css')) assert.match(response.headers.get('Content-Type') ?? '',/text\/css/);
+    assert.ok((await response.arrayBuffer()).byteLength>0);
+  }
+  const missing=await local('/assets/missing-12345678.js');
+  assert.equal(missing.status,404);
+  assert.equal(missing.headers.get('Cache-Control'),'no-store');
+  assert.equal((await local('/assets/index.html')).status,404);
+  assert.equal((await local('/memory.js')).status,404);
   assert.equal((await local('/logs', { Host: 'external.example' })).status, 403);
   assert.equal((await local('/logs', { Origin: 'https://external.example' })).status, 403);
   assert.equal((await local('/logs', { 'Sec-Fetch-Site': 'cross-site' })).status, 403);

@@ -15,6 +15,7 @@
   "include": [
     "src/**/*.ts",
     "tests/**/*.ts",
-    "src/**/*.tsx"
+    "src/**/*.tsx",
+    "vite.config.ts"
   ]
 }
