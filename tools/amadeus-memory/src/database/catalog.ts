@@ -1,9 +1,10 @@
 import { FileError } from '../filesystem/types.ts';
 import type { Database } from './surreal.ts';
-import { decodeTurn, orderKey, turnFields, taskFields, batches } from './memory.ts';
+import { decodeTurn, orderKey, turnFields, taskFields, batches, timeCondition } from './memory.ts';
 import { taskSummarySchema, taskRefs } from '../task-summary/protocol.ts';
 import { storedRecordSchema } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
+import { eventTime } from '../tsp/time.ts';
 import { taskTimeRange } from '../task-summary/time.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 import { listTasksSchema, listTurnsSchema } from '../short-memory/protocol.ts';
@@ -21,7 +22,7 @@ function bounded<T>(rows: T[], limit: number) {
   }
   return { records, more: records.length < rows.length };
 }
-const originSchema = storedRecordSchema.pick({ turnId: true, timestamp: true });
+const originSchema = storedRecordSchema.pick({ turnId: true, timestamp: true, createdAt: true });
 
 export function createCatalog(db: Database) {
   async function listTurns(input: ListTurns) {
@@ -32,10 +33,9 @@ export function createCatalog(db: Database) {
     const vars: Record<string, unknown> = { count: q.limit + 1 };
     for (const field of ['sessionId', 'source', 'project'] as const)
       if (q[field] !== undefined) { conditions.push(field + ' = $' + field); vars[field] = q[field]; }
-    if (q.unknownTime) conditions.push('(timestamp = NULL OR timestamp = NONE)');
-    if (q.from || q.to) conditions.push('timestamp != NULL AND timestamp != NONE');
-    if (q.from) { conditions.push('timestamp >= $from'); vars.from = q.from; }
-    if (q.to) { conditions.push('timestamp < $to'); vars.to = q.to; }
+    if (q.from || q.to) conditions.push(timeCondition(q.from,q.to));
+    if (q.from) vars.from = q.from;
+    if (q.to) vars.to = q.to;
     if (q.beforeTurnId) { conditions.push('orderKey < $cursorBefore'); vars.cursorBefore = orderKey(q.beforeTurnId); }
     const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' +
       (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY orderKey DESC LIMIT $count;', vars);
@@ -54,12 +54,12 @@ export function createCatalog(db: Database) {
   }
   /** @summary Resolve source times in batches without loading any TSP prose. */
   async function withTimeRanges(tasks: TaskSummary[]) {
-    const times = new Map<string, string | null>();
+    const times = new Map<string, string>();
     for (const ids of batches([...new Set(tasks.flatMap(taskRefs))], 100)) {
-      const rows = await db.rows('SELECT turnId, timestamp FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) });
+      const rows = await db.rows('SELECT turnId, timestamp, createdAt FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) });
       for (const row of rows) {
         const source = originSchema.parse(row);
-        times.set(source.turnId, source.timestamp);
+        times.set(source.turnId, eventTime(source));
       }
     }
     return tasks.map(task => ({ ...task, timeRange: taskTimeRange(taskRefs(task).map(id => {
@@ -70,20 +70,19 @@ export function createCatalog(db: Database) {
 
   /** @summary Load date-range source metadata, without fetching compressed-day TSP prose. */
   async function rangeOrigins(from: string, to: string) {
-    const origins: {turnId:string;timestamp:string}[] = [];
+    const origins: {turnId:string;eventTime:string}[] = [];
     let bytes = 0, cursor: string | undefined;
     while (true) {
-      const rows = await db.rows('SELECT turnId, timestamp, orderKey FROM tsp WHERE timestamp != NULL AND timestamp != NONE AND timestamp >= $from AND timestamp < $to' +
+      const rows = await db.rows('SELECT turnId, timestamp, createdAt, orderKey FROM tsp WHERE ' + timeCondition(from,to) +
         (cursor ? ' AND orderKey > $cursorAfter' : '') + ' ORDER BY orderKey ASC LIMIT 1000;',
         { from, to, ...(cursor ? { cursorAfter: cursor } : {}) });
       for (const row of rows) {
-        const {orderKey: key,...fields}=row as {orderKey:string;turnId:string;timestamp:string};
+        const {orderKey: key,...fields}=row as {orderKey:string;turnId:string;timestamp:string|null;createdAt:string};
         const origin = originSchema.parse(fields);
         if(key!==orderKey(origin.turnId)) throw new Error('Invalid persisted Turn ordering.');
-        if (origin.timestamp === null) throw new Error('Unexpected undated source in dated range.');
         bytes += Buffer.byteLength(JSON.stringify(origin));
         if (bytes > maxBytes) throw new FileError(413, 'Date-range source index exceeds 4 MiB; read fewer days.');
-        origins.push({turnId:origin.turnId,timestamp:origin.timestamp});
+        origins.push({turnId:origin.turnId,eventTime:eventTime(origin)});
       }
       if (rows.length < 1000) break;
       cursor = orderKey(origins.at(-1)!.turnId);
@@ -104,7 +103,7 @@ export function createCatalog(db: Database) {
         records.push(turn);
       }
     }
-    return records.sort((a,b)=>(a.timestamp ?? '').localeCompare(b.timestamp ?? '') || orderKey(a.turnId).localeCompare(orderKey(b.turnId)));
+    return records.sort((a,b)=>eventTime(a).localeCompare(eventTime(b)) || orderKey(a.turnId).localeCompare(orderKey(b.turnId)));
   }
 
   /** @summary Fetch the selected existing diaries in bounded batches. */
@@ -123,10 +122,6 @@ export function createCatalog(db: Database) {
     return diaries;
   }
 
-  async function hasUndated() {
-    return (await db.rows('SELECT turnId FROM tsp WHERE timestamp = NULL OR timestamp = NONE LIMIT 1;')).length > 0;
-  }
-
   /** @summary Resolve matching Tasks once for the selected range, retaining their source IDs for day mapping. */
   async function tasksForTurns(turnIds: string[]) {
     const tasks = new Map<string, TaskSummary>();
@@ -141,6 +136,6 @@ export function createCatalog(db: Database) {
       taskId:task.taskId,timeRange:task.timeRange,turnIds:taskRefs(task),
     })).sort((a,b)=>a.taskId.localeCompare(b.taskId));
   }
-  return { listTurns, listTasks, rangeOrigins, turnsByIds, diariesForDates, hasUndated, tasksForTurns };
+  return { listTurns, listTasks, rangeOrigins, turnsByIds, diariesForDates, tasksForTurns };
 }
 export type Catalog = ReturnType<typeof createCatalog>;

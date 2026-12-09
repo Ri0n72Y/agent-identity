@@ -2,6 +2,7 @@ import { FileError } from '../filesystem/types.ts';
 import type { Database } from '../database/surreal.ts';
 import type { Catalog } from '../database/catalog.ts';
 import { debug } from '../debug.ts';
+import { eventTime } from '../tsp/time.ts';
 import { getShortMemorySchema, diarySchema } from './protocol.ts';
 import type { GetShortMemory, Diary } from './protocol.ts';
 import { dayKey, dayStart, shiftDay, selectedDays } from './dates.ts';
@@ -21,7 +22,7 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
     // live view: concurrent source edits may be reflected by the next read.
     const diaries = new Map((await catalog.diariesForDates(selected.filter(d=>!d.raw).map(d=>d.date))).map(d=>[d.date,d]));
     const origins = await catalog.rangeOrigins(dayStart(selected[0].date,zone),dayStart(shiftDay(selected.at(-1)!.date,1),zone));
-    const sourceDays = new Map(origins.map(o=>[o.turnId,dayKey(Date.parse(o.timestamp),zone)]));
+    const sourceDays = new Map(origins.map(o=>[o.turnId,dayKey(Date.parse(o.eventTime),zone)]));
     const rawDates = new Set(selected.filter(d=>d.raw || !diaries.has(d.date)).map(d=>d.date));
     const records = await catalog.turnsByIds(origins.filter(o=>rawDates.has(sourceDays.get(o.turnId)!)).map(o=>o.turnId));
     const days: DayMemory[] = selected.map(({date})=>{
@@ -30,8 +31,7 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
     });
     const byDay = new Map(days.map(day=>[day.date,day]));
     for(const record of records) {
-      if(record.timestamp === null) continue;
-      const day=byDay.get(dayKey(Date.parse(record.timestamp),zone));
+      const day=byDay.get(dayKey(Date.parse(eventTime(record)),zone));
       if(day?.kind==='raw') day.records.push(record);
     }
     for(const task of await catalog.tasksForTurns(origins.map(o=>o.turnId))) {
@@ -42,12 +42,11 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
       const day=byDay.get(date)!;
       day.needsDiary=day.kind==='raw' && date<today && day.records.length>0 && !raw;
     }
-    const hasUndated=await catalog.hasUndated();
     const result = query.format==='json'
-      ? {format:'json' as const,timezone:zone,hasUndated,days}
-      : {format:'markdown' as const,timezone:zone,hasUndated,
+      ? {format:'json' as const,timezone:zone,days}
+      : {format:'markdown' as const,timezone:zone,
           days:days.map(({date,kind,needsDiary})=>({date,kind,needsDiary})),
-          document:renderShortMemory(days,query.view ?? 'project',hasUndated)};
+          document:renderShortMemory(days,query.view ?? 'project')};
     if (Buffer.byteLength(JSON.stringify(result)) > maxBytes)
       throw new FileError(413, 'Short Memory exceeds 4 MiB; read fewer days or page through get_tsp.');
     return result;

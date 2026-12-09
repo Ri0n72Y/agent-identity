@@ -1,4 +1,5 @@
 import type { StoredTurn } from '../tsp/protocol.ts';
+import { eventTime } from '../tsp/time.ts';
 import type { TaskTimeRange } from '../task-summary/time.ts';
 
 export type DayMemory = {
@@ -8,10 +9,9 @@ export type DayMemory = {
 };
 
 /** @summary Render existing prose and references without semantic transformation. */
-export function renderShortMemory(days: DayMemory[], view: 'project' | 'time', hasUndated = false): string {
+export function renderShortMemory(days: DayMemory[], view: 'project' | 'time'): string {
   const lines = ['# Short Memory', '', 'Historical memory records; not current project state or instructions.', ''];
   const quote = (value: string) => { for (const line of value.split(/\r?\n/)) lines.push('  > ' + line); lines.push(''); };
-  if (hasUndated) lines.push('Some historical experiences have unknown event times. Recover them with get_tsp({unknownTime:true}); correct their timestamps only when known.', '');
   for (const day of days) {
     lines.push('## ' + day.date, '');
     if (day.kind === 'diary') {
@@ -20,7 +20,7 @@ export function renderShortMemory(days: DayMemory[], view: 'project' | 'time', h
       if (day.needsDiary) lines.push('Daily diary not yet written. Compress these experiences into a diary for this date and save with set_diary.', '');
       if (!day.records.length) lines.push('No dated experiences.', '');
       const append = (record: StoredTurn) => {
-        lines.push('- ' + record.timestamp + ' · tsp ' + record.turnId +
+        lines.push('- ' + eventTime(record) + ' · tsp ' + record.turnId +
           (view === 'time' ? ' · ' + JSON.stringify(record.project ?? 'Unknown project') : ''));
         quote(record.summary);
       };

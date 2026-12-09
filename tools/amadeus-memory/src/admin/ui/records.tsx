@@ -1,4 +1,5 @@
 import type { StoredTurn } from '../../tsp/protocol.ts';
+import { eventTime } from '../../tsp/time.ts';
 import type { TaskTimeRange } from '../../task-summary/time.ts';
 import type { TaskSummary } from '../../task-summary/protocol.ts';
 import type { MemoryRef } from '../../short-memory/protocol.ts';
@@ -8,7 +9,7 @@ export type OpenRecord = (ref: MemoryRef) => void;
 
 /** @summary Human-readable metadata without guessing missing origin. */
 export function turnOrigin(record: StoredTurn) {
-  return [record.project ?? '未知项目', record.source ?? '未知来源', record.timestamp ?? '未知事件时间', 'Turn ' + record.turn].join(' · ');
+  return [record.project ?? '未知项目', record.source ?? '未知来源', eventTime(record), 'Turn ' + record.turn].join(' · ');
 }
 
 /** @summary Render one TSP; optional navigation to its full detail. */
@@ -26,7 +27,7 @@ export function TaskCard({ record, onOpen }: { record: TaskSummary & { timeRange
     <CardHeader><CardTitle className="record-id">{record.taskId}</CardTitle>
       <CardDescription><Badge>{record.summarized.length} 已摘要</Badge> <Badge>{record.new.length} 待摘要</Badge></CardDescription>
     </CardHeader>
-    <CardContent>{record.timeRange && <p className="muted">{record.timeRange.start ?? '未知时间'}{record.timeRange.end && record.timeRange.end !== record.timeRange.start ? ' – ' + record.timeRange.end : ''}{record.timeRange.unknownCount ? ' · ' + record.timeRange.unknownCount + ' 条时间未知' : ''}</p>}<p className="summary">{record.summary ?? '尚未生成摘要'}</p></CardContent>
+    <CardContent>{record.timeRange && <p className="muted">{record.timeRange.start ?? '未知时间'}{record.timeRange.end && record.timeRange.end !== record.timeRange.start ? ' – ' + record.timeRange.end : ''}</p>}<p className="summary">{record.summary ?? '尚未生成摘要'}</p></CardContent>
     <CardFooter><Button variant="outline" size="sm" onClick={() => onOpen({ type: 'task', id: record.taskId })}>查看 / 编辑</Button></CardFooter>
   </Card>;
 }
