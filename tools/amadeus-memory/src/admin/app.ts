@@ -1,6 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { assetPath, buildFile, isClientBuild } from './client-build.ts';
 import { Hono } from 'hono';
 import { createAdminAuth } from './auth.ts';
 import type { AdminAuth } from './auth.ts';
@@ -45,6 +46,14 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   const index = new URL('index.html', dist);
   await access(index);
   await access(new URL('assets/', dist));
+  const buildUrl = new URL(buildFile, dist);
+  const readBuild = async () => {
+    const value: unknown = JSON.parse(await readFile(buildUrl,'utf8'));
+    if (!isClientBuild(value)) throw new Error('Invalid completed client build.');
+    return value;
+  };
+  await readBuild();
+  app.get('/client-plugins', async c => c.json(await readBuild()));
   for (const route of memory ? ['/', '/short', '/tsp', '/task', '/debug'] : ['/', '/debug']) {
     app.get(route, async c => {
       const html = await readFile(index, 'utf8');
@@ -53,7 +62,7 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   }
   app.get('/assets/:name', async (c, next) => {
     // Only hashed build products, never sourcemaps, nested paths or arbitrary files.
-    if (!/^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|png|svg|webp|ico|jpe?g|gif|avif|wasm)$/.test(c.req.path)) return c.notFound();
+    if (!assetPath.test(c.req.path)) return c.notFound();
     await next();
     if (c.res.ok) c.header('Cache-Control', 'private, max-age=31536000, immutable');
   }, serveStatic({ root: fileURLToPath(dist) }));

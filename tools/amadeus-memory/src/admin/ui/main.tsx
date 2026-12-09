@@ -1,49 +1,45 @@
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import type { ReactNode } from 'react';
-import { lazy, Suspense } from 'react';
-import { IconButton, Skeleton } from './components.tsx';
+import { Context } from '@deepseek-ai/cordis';
+import { useStore } from 'zustand';
+import { pages, type Page } from '../client-build.ts';
+import { pageRegistry, pageView } from './page-plugin.ts';
+import { clientLoader } from './client-loader.ts';
+import { PageOutlet } from './page-outlet.tsx';
+import { Alert, IconButton, Skeleton } from './components.tsx';
 import { TaskDialog, TspDialog, DraftStorageNotice } from './detail.tsx';
 import { useMemoryStore } from './store.ts';
 import './styles.css';
 
-const ShortPage = lazy(() => import('./pages/short.tsx'));
-const TspPage = lazy(() => import('./pages/tsp.tsx'));
-const TaskPage = lazy(() => import('./pages/task.tsx'));
-const DebugTerminal = lazy(() => import('./terminal.tsx').then(m => ({ default: m.DebugTerminal })));
-
-const pages = {
-  '/': { title:'Short Memory', description:'近期记忆 · 按日读取日记和原始经历。' },
-  '/task': { title:'Task List', description:'任务级劳动摘要 · 查看、编辑与追溯。' },
-  '/tsp': { title:'TSP List', description:'原子经历 · 筛选、分页、查看与编辑。' },
-  '/debug': { title:'DEBUG Terminal', description:'Local diagnostics · Read-only · Last 500 events on server.' },
-};
-type Page = keyof typeof pages;
 const memoryPages = ['/', '/task', '/tsp'] as const;
 
 /** @summary Route pages and mount exactly one reusable detail dialog in the shared workspace. */
-function MemoryApp({ debugOnly }: { debugOnly: boolean }) {
+function MemoryApp({ debugOnly, client }: { debugOnly: boolean; client: Context['amadeusClient'] }) {
   const { pathname, search } = useLocation();
   const page: Page = debugOnly ? '/debug' : Object.hasOwn(pages, pathname) ? pathname as Page : '/';
   const detail = useMemoryStore(s => s.detail);
   const refresh = useMemoryStore(s => s.refresh);
   const open = useMemoryStore(s => s.openDetail);
   const reload = useMemoryStore(s => s.refreshMemory);
+  const notice=useStore(pageView,s=>s.notice);
+  const outlet=(path:Page)=><PageOutlet path={path} client={client} onOpen={open} refresh={refresh}/>;
   return <MemoryView page={page} debugOnly={debugOnly} onRefresh={reload}>
     {!debugOnly && !detail && <DraftStorageNotice />}
-    <Suspense fallback={<Skeleton />}><Routes>
+    {notice && <Alert>{notice}</Alert>}
+    <Routes>
       {debugOnly ? <>
-        <Route path="/debug" element={<DebugTerminal />} />
+        <Route path="/debug" element={outlet('/debug')} />
         <Route path="*" element={<Navigate replace to="/debug" />} />
       </> : <>
-        <Route path="/" element={<ShortPage onOpen={open} refresh={refresh} />} />
+        <Route path="/" element={outlet('/')} />
         <Route path="/short" element={<Navigate replace to={'/' + search} />} />
-        <Route path="/task" element={<TaskPage onOpen={open} refresh={refresh} />} />
-        <Route path="/tsp" element={<TspPage onOpen={open} refresh={refresh} />} />
-        <Route path="/debug" element={<DebugTerminal />} />
+        <Route path="/task" element={outlet('/task')} />
+        <Route path="/tsp" element={outlet('/tsp')} />
+        <Route path="/debug" element={outlet('/debug')} />
         <Route path="*" element={<Navigate replace to="/" />} />
       </>}
-    </Routes></Suspense>
+    </Routes>
     {!debugOnly && detail && (detail.type === 'task'
       ? <TaskDialog key={detail.id} />
       : <TspDialog key={detail.id} />)}
@@ -67,4 +63,20 @@ function MemoryView({ page, debugOnly, onRefresh, children }: { page: Page; debu
 
 const root = document.getElementById('root');
 if(!root) throw new Error('Memory console root missing.');
-createRoot(root).render(<BrowserRouter><MemoryApp debugOnly={document.body.dataset.debugOnly === 'true'} /></BrowserRouter>);
+const renderer=createRoot(root);
+renderer.render(<Skeleton/>);
+const debugOnly=document.body.dataset.debugOnly==='true';
+const script=document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+async function boot() {
+  if(!script) throw new Error('Missing client shell entry.');
+  const ctx=new Context();
+  await ctx.plugin(pageRegistry);
+  await ctx.plugin(clientLoader,{shell:new URL(script.src).pathname,debugOnly});
+  const client=ctx.get('amadeusClient');
+  if(!client) throw new Error('Client loader not active.');
+  renderer.render(<BrowserRouter><MemoryApp debugOnly={debugOnly} client={client}/></BrowserRouter>);
+}
+void boot().catch(reason=>{
+  console.error(reason);
+  renderer.render(<Alert>客户端启动失败，请检查构建产物后手动刷新。</Alert>);
+});

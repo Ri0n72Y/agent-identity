@@ -8,7 +8,8 @@
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "types": [
-      "node"
+      "node",
+      "vite/client"
     ],
     "jsx": "react-jsx"
   },

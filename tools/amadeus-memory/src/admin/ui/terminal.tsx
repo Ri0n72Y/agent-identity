@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { Logger } from 'cordis';
+import { Logger } from '@deepseek-ai/cordis';
 import type { getDebugLogs } from '../../debug.ts';
 import { Badge, IconButton, Card, CardContent, CardHeader, CardTitle } from './components.tsx';
-import '@xterm/xterm/css/xterm.css';
 
 type LogPage = ReturnType<typeof getDebugLogs>;
 type LogEntry = LogPage['entries'][number];

@@ -197,6 +197,7 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal(denied.status,401);
   assert.equal(denied.headers.get('Cache-Control'),'no-store');
   assert.equal((await request('/logs')).status,401);
+  assert.equal((await request('/client-plugins')).status,401);
   assert.equal((await request('/?token=wrong')).status,401);
   assert.equal((await request('/debug?token='+token)).status,401);
   const login = await request('/?token='+token);
@@ -215,6 +216,13 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal(page.headers.get('Cache-Control'),'no-store');
   const html = await page.text();
   assert.match(html,/data-debug-only="true"/);
+  const buildResponse=await local('/client-plugins');
+  assert.equal(buildResponse.status,200);
+  assert.equal(buildResponse.headers.get('Cache-Control'),'no-store');
+  const build=await buildResponse.json() as import('../src/admin/client-build.ts').ClientBuild;
+  assert.ok(html.includes(build.shell));
+  assert.equal(new Set(Object.values(build.pages)).size,4);
+  for(const path of Object.values(build.pages)) assert.ok(assets.includes(path));
   assert.equal((await local('/debug')).status, 200);
   // A real split build has lazy JS chunks not directly linked by the HTML.
   assert.ok(assets.some(path => path.endsWith('.js') && !html.includes(path)));
