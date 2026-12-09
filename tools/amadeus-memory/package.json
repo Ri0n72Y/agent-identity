@@ -11,7 +11,7 @@
     "start": "node dist/node/src/start.js",
     "check": "node dist/node/src/check.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --test dist/node/tests/connector.test.js dist/node/tests/short-memory.test.js dist/node/tests/live-runtime.test.js",
+    "test": "pnpm build:admin && pnpm build:host && node --test dist/node/tests/connector.test.js dist/node/tests/short-memory.test.js dist/node/tests/live-runtime.test.js",
     "migrate": "node dist/node/src/database/migrate.js",
     "check:short": "node dist/node/src/check-short.js --disposable",
     "build:admin": "bash ops/build-admin.sh",

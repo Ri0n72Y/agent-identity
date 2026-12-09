@@ -46,7 +46,7 @@ export const clientLoader = {
         plugin=mod.default;
       } catch {
         failed.set(path,url);
-        error(path,'页面插件下载失败；已运行的版本保持不变。');
+        error(path,'页面插件加载失败；已运行的版本保持不变。若重试仍失败，请等待新版本，或保存草稿后手动刷新页面。');
         return;
       }
       if(abort.signal.aborted) return;
