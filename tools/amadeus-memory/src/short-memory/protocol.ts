@@ -6,16 +6,21 @@ export const entrySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tsp'), id: turnIdSchema }).strict(),
   z.object({ type: z.literal('task'), id: taskId }).strict(),
 ]);
-export const shortIndexSchema = z.object({
-  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  throughTurnId: turnIdSchema.nullable(),
-  entries: z.array(entrySchema).max(200).refine(entries =>
-    new Set(entries.map(e => e.type + ':' + e.id)).size === entries.length, 'Duplicate Short Memory reference.'),
+// Calendar dates are interpreted in the configured memory time zone.
+export const daySchema = z.iso.date().refine(day => day >= '0001-01-01' && day < '9999-12-31');
+const view = z.enum(['project', 'time']).optional();
+const raw = z.boolean().optional();
+export const getShortMemorySchema = z.union([
+  z.object({ view, raw }).strict(),
+  z.object({ date: daySchema, view, raw }).strict(),
+  z.object({ from: daySchema, to: daySchema, view, raw }).strict()
+    .refine(q => q.from <= q.to, 'Expected from on or before to.'),
+]);
+export const diarySchema = z.object({
+  date: daySchema,
+  summary: z.string().refine(s => s.trim().length > 0, 'Expected a nonempty diary.'),
 }).strict();
-export const getShortMemorySchema = z.object({
-  view: z.enum(['project', 'time', 'index']).default('project'),
-  pendingLimit: z.number().int().min(1).max(20).default(20),
-}).strict();
+export type Diary = z.infer<typeof diarySchema>;
 export const listTasksSchema = z.object({
   afterTaskId: taskId.optional(),
   limit: z.number().int().min(1).max(20).default(10),
@@ -27,7 +32,6 @@ export const listTurnsSchema = z.object({
   from: date.optional(), to: date.optional(), beforeTurnId: turnIdSchema.optional(),
   limit: z.number().int().min(1).max(20).default(10),
 }).strict().refine(q => !q.from || !q.to || q.from < q.to, 'Expected from before to.');
-export type ShortIndex = z.infer<typeof shortIndexSchema>;
 export type MemoryRef = z.infer<typeof entrySchema>;
 export type GetShortMemory = z.infer<typeof getShortMemorySchema>;
 export type ListTasks = z.infer<typeof listTasksSchema>;

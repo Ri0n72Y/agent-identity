@@ -1,14 +1,13 @@
 import { FileError } from '../filesystem/types.ts';
 import type { Database } from './surreal.ts';
-import { decodeTurn, orderKey, turnFields, taskFields, batches, validateTurnRefs } from './memory.ts';
+import { decodeTurn, orderKey, turnFields, taskFields, batches } from './memory.ts';
 import { taskSummarySchema, taskRefs } from '../task-summary/protocol.ts';
 import { storedRecordSchema } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
+import { taskTimeRange } from '../task-summary/time.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 import { listTasksSchema, listTurnsSchema } from '../short-memory/protocol.ts';
-import type { ListTasks, ListTurns, MemoryRef } from '../short-memory/protocol.ts';
-import { taskEntry, turnEntry } from '../short-memory/render.ts';
-import type { Origin, Resolved } from '../short-memory/render.ts';
+import type { ListTasks, ListTurns } from '../short-memory/protocol.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 function bounded<T>(rows: T[], limit: number) {
@@ -21,7 +20,7 @@ function bounded<T>(rows: T[], limit: number) {
   }
   return { records, more: records.length < rows.length };
 }
-const originSchema = storedRecordSchema.pick({ turnId: true, project: true, timestamp: true });
+const originSchema = storedRecordSchema.pick({ turnId: true, timestamp: true });
 
 export function createCatalog(db: Database) {
   async function listTurns(input: ListTurns) {
@@ -49,68 +48,56 @@ export function createCatalog(db: Database) {
       (q.afterTaskId ? ' WHERE taskId > $cursorAfter' : '') + ' ORDER BY taskId ASC LIMIT $count;',
       { ...(q.afterTaskId ? { cursorAfter: q.afterTaskId } : {}), count: q.limit + 1 });
     const { records, more } = bounded(rows.map(row => taskSummarySchema.parse(row)), q.limit);
-    return { records, nextAfterTaskId: more ? records.at(-1)!.taskId : null };
+    return { records: await withTimeRanges(records), nextAfterTaskId: more ? records.at(-1)!.taskId : null };
   }
-  async function validateRefs(refs: MemoryRef[]) {
-    await validateTurnRefs(db, refs.filter(r => r.type === 'tsp').map(r => r.id));
-    const ids = refs.filter(r => r.type === 'task').map(r => r.id);
-    for (const group of batches(ids, 100)) {
-      const rows = await db.rows('SELECT taskId FROM task_summary WHERE taskId IN $ids;', { ids: group });
-      if (rows.length !== group.length) throw new FileError(422, 'Referenced Task does not exist.');
+  /** @summary Resolve source times in batches without loading any TSP prose. */
+  async function withTimeRanges(tasks: TaskSummary[]) {
+    const times = new Map<string, string | null>();
+    for (const ids of batches([...new Set(tasks.flatMap(taskRefs))], 100)) {
+      const rows = await db.rows('SELECT turnId, timestamp FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) });
+      for (const row of rows) {
+        const source = originSchema.parse(row);
+        times.set(source.turnId, source.timestamp);
+      }
     }
+    return tasks.map(task => ({ ...task, timeRange: taskTimeRange(taskRefs(task).map(id => {
+      if (!times.has(id)) throw new FileError(422, 'Referenced Task source does not exist.');
+      return times.get(id)!;
+    })) }));
   }
-  async function pending(after: string | null, limit: number) {
-    const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' + (after ? ' WHERE orderKey > $cursorAfter' : '') +
-      ' ORDER BY orderKey ASC LIMIT $count;', { ...(after ? { cursorAfter: orderKey(after) } : {}), count: limit + 1 });
-    const { records, more } = bounded(rows.map(decodeTurn), limit);
-    return { records, more };
+
+  /** @summary Read the entire day, bounded by response bytes, never silently truncate it. */
+  async function dayTurns(from: string, to: string) {
+    const records: StoredTurn[] = [];
+    let bytes = 0, cursor: string | undefined;
+    while (true) {
+      const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE timestamp != NULL AND timestamp != NONE AND timestamp >= $from AND timestamp < $to' +
+        (cursor ? ' AND orderKey > $cursorAfter' : '') + ' ORDER BY orderKey ASC LIMIT 20;',
+        { from, to, ...(cursor ? { cursorAfter: cursor } : {}) });
+      for (const row of rows) {
+        const turn = decodeTurn(row);
+        bytes += Buffer.byteLength(JSON.stringify(turn));
+        if (bytes > maxBytes) throw new FileError(413, 'Daily TSP data exceeds 4 MiB; use get_tsp with time filters and pagination.');
+        records.push(turn);
+      }
+      if (rows.length < 20) break;
+      cursor = orderKey(records.at(-1)!.turnId);
+    }
+    return records.sort((a, b) => (a.timestamp ?? '').localeCompare(b.timestamp ?? '') || orderKey(a.turnId).localeCompare(orderKey(b.turnId)));
   }
-  async function resolve(refs: MemoryRef[]): Promise<Resolved[]> {
-    const turns = new Map<string, StoredTurn>();
+  /** @summary Link Tasks to days with actual source events, not dates in gaps of their span. */
+  async function tasksForTurns(turnIds: string[]) {
     const tasks = new Map<string, TaskSummary>();
-    let bytes = 0;
-    function account(summary: string) {
-      bytes += Buffer.byteLength(summary);
-      if (bytes > maxBytes) throw new FileError(413, 'Short Memory text exceeds 4 MiB; read index view and reduce references.');
-    }
-    for (const ids of batches(refs.filter(r => r.type === 'task').map(r => r.id), 10)) {
-      for (const row of await db.rows('SELECT ' + taskFields + ' FROM task_summary WHERE taskId IN $ids;', { ids })) {
+    for (const ids of batches(turnIds, 100)) {
+      const rows = await db.rows('SELECT ' + taskFields + ' FROM task_summary WHERE summarized CONTAINSANY $ids OR `new` CONTAINSANY $ids;', { ids });
+      for (const row of rows) {
         const task = taskSummarySchema.parse(row);
-        if (task.summary !== null) account(task.summary);
         tasks.set(task.taskId, task);
       }
     }
-    // Task references already represent their entire membership. Avoid fetching
-    // raw text that would be suppressed by the same view.
-    const covered = new Set([...tasks.values()].flatMap(taskRefs));
-    const visible = refs.filter(ref => ref.type !== 'tsp' || !covered.has(ref.id));
-    const rawIds = visible.filter(r => r.type === 'tsp').map(r => r.id);
-    for (const ids of batches(rawIds, 10)) {
-      for (const row of await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
-        const turn = decodeTurn(row); account(turn.summary); turns.set(turn.turnId, turn);
-      }
-    }
-    const origins = new Map<string, Origin>([...turns].map(([id, turn]) => [id, turn]));
-    for (const ids of batches([...new Set([...tasks.values()].flatMap(taskRefs))].filter(id => !origins.has(id)), 100)) {
-      for (const row of await db.rows('SELECT turnId, project, timestamp FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) })) {
-        const origin = originSchema.parse(row); origins.set(origin.turnId, origin);
-      }
-    }
-    return visible.map(ref => {
-      if (ref.type === 'tsp') {
-        const turn = turns.get(ref.id);
-        if (!turn) throw new FileError(422, 'Referenced TSP does not exist.');
-        return turnEntry(turn);
-      }
-      const task = tasks.get(ref.id);
-      if (!task) throw new FileError(422, 'Referenced Task does not exist.');
-      return taskEntry(task, taskRefs(task).map(id => {
-        const origin = origins.get(id);
-        if (!origin) throw new FileError(422, 'Referenced Task source does not exist.');
-        return origin;
-      }));
-    });
+    return (await withTimeRanges([...tasks.values()])).map(({ taskId, timeRange }) => ({ taskId, timeRange }))
+      .sort((a, b) => a.taskId.localeCompare(b.taskId));
   }
-  return { listTurns, listTasks, pending, resolve, validateRefs };
+  return { listTurns, listTasks, dayTurns, tasksForTurns };
 }
 export type Catalog = ReturnType<typeof createCatalog>;

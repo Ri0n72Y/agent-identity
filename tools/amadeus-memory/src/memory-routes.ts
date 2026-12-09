@@ -9,7 +9,7 @@ import type { TaskSummaryService } from './task-summary/service.ts';
 import { getTaskSummarySchema, setTaskSummarySchema } from './task-summary/protocol.ts';
 import type { ShortMemoryService } from './short-memory/service.ts';
 import type { Catalog } from './database/catalog.ts';
-import { getShortMemorySchema, shortIndexSchema, listTasksSchema } from './short-memory/protocol.ts';
+import { getShortMemorySchema, diarySchema, listTasksSchema } from './short-memory/protocol.ts';
 
 export type MemoryViews = { short: ShortMemoryService; catalog: Catalog };
 
@@ -45,7 +45,7 @@ export function createMemoryRoutes(tasks: TaskSummaryService, views?: MemoryView
   if (views) {
     app.post('/task/list', zValidator('json', listTasksSchema), async c => c.json(await views.catalog.listTasks(c.req.valid('json'))));
     app.post('/short-memory/get', zValidator('json', getShortMemorySchema), async c => c.json(await views.short.get(c.req.valid('json'))));
-    app.post('/short-memory/set', zValidator('json', shortIndexSchema), async c => c.json(await views.short.set(c.req.valid('json'))));
+    app.post('/diary/set', zValidator('json', diarySchema), async c => c.json(await views.short.setDiary(c.req.valid('json'))));
   }
   return app;
 }

@@ -39,7 +39,8 @@ export async function initializeDatabase(db: Database) {
   await db.query(`
     DEFINE TABLE IF NOT EXISTS tsp SCHEMALESS;
     DEFINE TABLE IF NOT EXISTS task_summary SCHEMALESS;
-    DEFINE TABLE IF NOT EXISTS short_memory SCHEMALESS;
+    -- Retired short_memory table is deliberately left untouched on existing installations.
+    DEFINE TABLE IF NOT EXISTS diary SCHEMALESS;
     DEFINE INDEX IF NOT EXISTS task_identity ON TABLE task_summary FIELDS taskId UNIQUE;
     DEFINE INDEX IF NOT EXISTS tsp_session_turn ON TABLE tsp FIELDS sessionId, turn UNIQUE;
     DEFINE INDEX IF NOT EXISTS tsp_order ON TABLE tsp FIELDS orderKey UNIQUE;
