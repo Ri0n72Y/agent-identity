@@ -74,6 +74,9 @@ export default defineConfig({
       // These are real plugin entry exports, not just executable app scripts.
       preserveEntrySignatures: 'strict',
       output: {
+        // Stable exported names reduce unrelated entry hash churn across builds.
+        // Keep ordinary code minification; only disable cross-chunk export mangling.
+        minifyInternalExports: false,
         entryFileNames: 'assets/[name]-[hash].js',
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash][extname]',
