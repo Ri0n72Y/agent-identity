@@ -1,4 +1,4 @@
-# Optional active-development mode. Build both Host and Dashboard before starting.
+# Optional active-development mode. Publish both Host and Dashboard to the sibling memory directory before starting.
 # All executable dependencies still come from the immutable image.
 services:
   memory:
@@ -6,19 +6,19 @@ services:
       MEMORY_LIVE: "1"
     volumes:
       - type: bind
-        source: ./dist/host
+        source: ../../../memory/host
         target: /app/dist/host
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ./prompts
+        source: ../../../memory/prompts
         target: /app/prompts
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ./dist/admin
+        source: ../../../memory/admin
         target: /app/dist/admin
         read_only: true
         bind:

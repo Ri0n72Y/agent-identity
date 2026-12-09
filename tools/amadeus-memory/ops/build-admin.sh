@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Clean release by default; pass --no-emptyOutDir for a running deployment.
+# Build into the checkout only. Publication retains old production assets separately.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 pnpm exec vite build "$@"
