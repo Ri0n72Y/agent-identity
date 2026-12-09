@@ -39,5 +39,5 @@
     "typescript": "^5.9.3",
     "zustand": "5.0.12"
   },
-  "packageManager": "pnpm@12.21.0"
+  "packageManager": "pnpm@12.26.0"
 }
