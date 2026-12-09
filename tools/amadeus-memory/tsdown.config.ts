@@ -51,7 +51,9 @@ export default defineConfig(Object.entries(pages).map(([key,page])=>({
   loader:{'.css':'text'},
   deps:{
     neverBundle:externals,
-    alwaysBundle:[/^@xterm\/(?:xterm|addon-fit)(?:\/|$)/],
+    // tsdown normally externalizes production dependencies for libraries.
+    // Browser plugins instead bundle everything except the shared runtime.
+    alwaysBundle:id=>!externals.includes(id),
     onlyBundle:false,
   },
   outputOptions:{
