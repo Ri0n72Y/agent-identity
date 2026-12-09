@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Context,LoggerLevel } from 'cordis';
-import type { Message } from 'cordis';
+import { Context,LoggerLevel } from '@deepseek-ai/cordis';
+import type { Message } from '@deepseek-ai/cordis';
 
 type DebugFields=Record<string,string|number|boolean|null|undefined>;
 export type DebugLog=(event:string,fields?:DebugFields)=>void;

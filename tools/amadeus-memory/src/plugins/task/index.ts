@@ -1,7 +1,7 @@
-import type { Context } from 'cordis';
-import type {} from '../runtime/contracts.ts';
-import { debugLog } from '../debug.ts';
-import { createTasks } from '../database/tasks.ts';
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '../../runtime/contracts.ts';
+import { debugLog } from '../../debug.ts';
+import { createTasks } from '../../database/tasks.ts';
 
 export const name='amadeus-task';
 export const inject=["amadeusDatabase","amadeusWriter"];

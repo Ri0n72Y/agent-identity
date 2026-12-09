@@ -1,4 +1,4 @@
-import type { Context } from 'cordis';
+import type { Context } from '@deepseek-ai/cordis';
 import type {} from '../runtime/contracts.ts';
 import { createDatabase } from '../database/surreal.ts';
 import { initializeDatabase } from '../database/initialize.ts';

@@ -1,13 +1,13 @@
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router';
-import { post, useRead } from '../api.ts';
-import type { ReadState } from '../api.ts';
-import { Badge, IconButton, Card, CardContent, Empty, Field, FieldGroup, FieldLabel, Input, Select } from '../components.tsx';
-import { TurnCard } from '../records.tsx';
-import type { OpenRecord } from '../records.tsx';
+import { post, useRead } from '../../../admin/ui/api.ts';
+import type { ReadState } from '../../../admin/ui/api.ts';
+import { Badge, IconButton, Card, CardContent, Empty, Field, FieldGroup, FieldLabel, Input, Select } from '../../../admin/ui/components.tsx';
+import { TurnCard } from '../../../admin/ui/records.tsx';
+import type { OpenRecord } from '../../../admin/ui/records.tsx';
 import type { SortOrder } from '../../../short-memory/protocol.ts';
-import { readOrder, TimeOrder, ReadResult } from './shared.tsx';
-import type { PageProps } from './shared.tsx';
+import { readOrder, TimeOrder, ReadResult } from '../../../admin/ui/pages/shared.tsx';
+import type { PageProps } from '../../../admin/ui/pages/shared.tsx';
 
 /** @summary Read daily memory; date, range and raw mode are URL filters. */
 export default function ShortPage({ onOpen,refresh }: PageProps) {

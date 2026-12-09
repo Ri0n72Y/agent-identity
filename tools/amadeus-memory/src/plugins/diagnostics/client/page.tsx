@@ -3,8 +3,8 @@ import type { RefObject } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Logger } from '@deepseek-ai/cordis';
-import type { getDebugLogs } from '../../debug.ts';
-import { Badge, IconButton, Card, CardContent, CardHeader, CardTitle } from './components.tsx';
+import type { getDebugLogs } from '../../../debug.ts';
+import { Badge, IconButton, Card, CardContent, CardHeader, CardTitle } from '../../../admin/ui/components.tsx';
 
 type LogPage = ReturnType<typeof getDebugLogs>;
 type LogEntry = LogPage['entries'][number];

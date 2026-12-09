@@ -1,7 +1,7 @@
-import type { Context } from 'cordis';
-import type {} from '../runtime/contracts.ts';
-import { debugLog } from '../debug.ts';
-import { createTsp } from '../database/tsp.ts';
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '../../runtime/contracts.ts';
+import { debugLog } from '../../debug.ts';
+import { createTsp } from '../../database/tsp.ts';
 
 export const name='amadeus-tsp';
 export const inject=["amadeusDatabase","amadeusWriter"];

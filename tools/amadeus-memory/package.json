@@ -11,25 +11,24 @@
     "start": "node src/start.ts",
     "check": "node src/check.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts && node --expose-internals --test tests/live-runtime.test.ts",
+    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts tests/live-runtime.test.ts",
     "migrate": "node src/database/migrate.ts",
     "check:short": "node src/check-short.ts --disposable",
     "build:admin": "bash ops/build-admin.sh",
     "watch:admin": "tsdown --watch --config-loader native",
-    "watch:shell": "vite build --watch --no-emptyOutDir"
+    "watch:shell": "vite build --watch --no-emptyOutDir",
+    "build:host": "tsdown --config-loader native --config tsdown.host.config.ts"
   },
   "dependencies": {
-    "@cordisjs/fs": "2.0.0-rc.1",
-    "@cordisjs/fs-node": "1.0.0-rc.0",
-    "@cordisjs/hmr": "2.0.0-rc.1",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "axios": "^1.22.0",
-    "cordis": "4.0.0-rc.14",
     "hono": "^4.13.23",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@deepseek-ai/cordis": "4.2.0-alpha.3",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.0-alpha.3"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
@@ -44,9 +43,11 @@
     "typescript": "^5.9.3",
     "vite": "^6.4.3",
     "zustand": "5.0.12",
-    "@deepseek-ai/cordis": "4.2.0-alpha.3",
     "tsdown": "0.22.2",
     "@tsdown/css": "0.22.2"
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.26.0",
+  "imports": {
+    "#amadeus/package": "./package.json"
+  }
 }

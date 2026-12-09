@@ -2,8 +2,10 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isIPv4 } from 'node:net';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { packageRoot } from './runtime/paths.ts';
 
-export const base = resolve(import.meta.dirname, '..', 'dist');
+export const base = fileURLToPath(new URL('dist/',packageRoot));
 export const defaultRoot = join(base, 'probe');
 export const runtime = join(base, 'runtime');
 export const envFile = join(runtime, 'connector.env');

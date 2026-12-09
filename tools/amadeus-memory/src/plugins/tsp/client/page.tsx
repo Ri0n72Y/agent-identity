@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { FormEvent, ReactNode } from 'react';
-import { post, useRead } from '../api.ts';
-import { Alert, IconButton, Card, CardContent, Empty, Field, FieldGroup, FieldLabel, Input } from '../components.tsx';
-import { TurnCard } from '../records.tsx';
+import { post, useRead } from '../../../admin/ui/api.ts';
+import { Alert, IconButton, Card, CardContent, Empty, Field, FieldGroup, FieldLabel, Input } from '../../../admin/ui/components.tsx';
+import { TurnCard } from '../../../admin/ui/records.tsx';
 import type { SortOrder } from '../../../short-memory/protocol.ts';
-import { readOrder, usePagination, Pagination, TimeOrder, ReadResult } from './shared.tsx';
-import type { PageProps } from './shared.tsx';
+import { readOrder, usePagination, Pagination, TimeOrder, ReadResult } from '../../../admin/ui/pages/shared.tsx';
+import type { PageProps } from '../../../admin/ui/pages/shared.tsx';
 
 type Criteria = { project: string; source: string; sessionId: string; from: string; to: string };
 const emptyCriteria: Criteria = { project: '', source: '', sessionId: '', from: '', to: '' };

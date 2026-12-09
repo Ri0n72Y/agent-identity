@@ -1,11 +1,11 @@
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router';
-import { post, useRead } from '../api.ts';
-import { Empty } from '../components.tsx';
-import { TaskCard } from '../records.tsx';
+import { post, useRead } from '../../../admin/ui/api.ts';
+import { Empty } from '../../../admin/ui/components.tsx';
+import { TaskCard } from '../../../admin/ui/records.tsx';
 import type { SortOrder } from '../../../short-memory/protocol.ts';
-import { readOrder, usePagination, Pagination, TimeOrder, ReadResult } from './shared.tsx';
-import type { PageProps } from './shared.tsx';
+import { readOrder, usePagination, Pagination, TimeOrder, ReadResult } from '../../../admin/ui/pages/shared.tsx';
+import type { PageProps } from '../../../admin/ui/pages/shared.tsx';
 
 /** @summary Browse tasks by cursor without expanding their original records. */
 export default function TaskPage(props:PageProps) {

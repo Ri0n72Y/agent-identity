@@ -1,5 +1,5 @@
-import type { Context } from 'cordis';
-import { configureLogger } from '../debug.ts';
+import type { Context } from '@deepseek-ai/cordis';
+import { configureLogger } from '../../debug.ts';
 
 export const name='amadeus-diagnostics';
 

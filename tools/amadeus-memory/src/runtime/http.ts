@@ -1,4 +1,4 @@
-import type { Context } from 'cordis';
+import type { Context } from '@deepseek-ai/cordis';
 import type {} from './contracts.ts';
 
 /** @summary Resolve the current active handler once per request; fail closed while it is unavailable. */

@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@deepseek-ai/cordis';
 import type {} from '../runtime/contracts.ts';
 import { serve } from '@hono/node-server';
 import { dispatch } from '../runtime/http.ts';

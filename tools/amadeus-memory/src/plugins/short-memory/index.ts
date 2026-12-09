@@ -1,7 +1,7 @@
-import type { Context } from 'cordis';
-import type {} from '../runtime/contracts.ts';
-import { debugLog } from '../debug.ts';
-import { createShortMemory } from '../short-memory/service.ts';
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '../../runtime/contracts.ts';
+import { debugLog } from '../../debug.ts';
+import { createShortMemory } from '../../short-memory/service.ts';
 
 export const name='amadeus-short-memory';
 export const inject=["amadeusDatabase","amadeusWriter","amadeusCatalog","amadeusConfig"];

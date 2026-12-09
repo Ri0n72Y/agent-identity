@@ -1,4 +1,4 @@
-import type { Context } from 'cordis';
+import type { Context } from '@deepseek-ai/cordis';
 import type {} from '../runtime/contracts.ts';
 import { createWriteState } from '../database/write-state.ts';
 

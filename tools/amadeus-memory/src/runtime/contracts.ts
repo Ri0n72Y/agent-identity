@@ -10,7 +10,7 @@ import type { ShortMemoryService } from '../short-memory/service.ts';
 export type RuntimeConfig=ReturnType<typeof readRuntimeConfig> & {database:ReturnType<typeof readDatabaseConfig>};
 export type HttpHandler={fetch:(request:Request)=>Response|Promise<Response>};
 
-declare module 'cordis' {
+declare module '@deepseek-ai/cordis' {
   interface Context {
     amadeusConfig:RuntimeConfig;
     amadeusAuth:AdminAuth;

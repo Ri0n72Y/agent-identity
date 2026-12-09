@@ -1,6 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { packageRoot } from '../runtime/paths.ts';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { assetPath, shellBuildFile, pageBuildFile, pages, isClientShell, isClientBuild, type Page } from './client-build.ts';
 import { Hono } from 'hono';
@@ -45,7 +46,7 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   });
   // Vite owns the HTML and content-hashed assets; Hono reads them on request.
   // The only public paths here are authenticated SPA routes and generated assets.
-  const dist = new URL('../../dist/admin/', import.meta.url);
+  const dist = new URL('dist/admin/',packageRoot);
   const index = new URL('index.html', dist);
   await access(index);
   await access(new URL('assets/', dist));

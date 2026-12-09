@@ -11,14 +11,16 @@ compose=(docker compose -p amadeus-memory -f compose.yaml "$@" -f compose.live.y
 
 # The running container must actually be in live mode, with matching immutable dependencies.
 # Check package and lockfile content without exposing .env or credentials.
-host_hash=$(sha256sum package.json pnpm-lock.yaml pnpm-workspace.yaml)
-image_hash=$("${compose[@]}" exec -T memory sh -c 'test "$MEMORY_LIVE" = 1 && cd /app && sha256sum package.json pnpm-lock.yaml pnpm-workspace.yaml')
+host_hash=$(sha256sum package.json pnpm-lock.yaml pnpm-workspace.yaml src/start.ts)
+image_hash=$("${compose[@]}" exec -T memory sh -c 'test "$MEMORY_LIVE" = 1 && cd /app && sha256sum package.json pnpm-lock.yaml pnpm-workspace.yaml src/start.ts')
 if [[ "$host_hash" != "$image_hash" ]]; then
-  echo 'Dependencies changed; rebuild the Memory image instead of hot reloading.' >&2
+  echo 'Dependencies or launcher changed; rebuild the Memory image instead of hot reloading.' >&2
   exit 1
 fi
 # Use the pinned host toolchain; never install dependencies into the live container.
 pnpm typecheck
+# Build the complete Host artifact graph; publish only when all chunks exist.
+pnpm build:host
 # Retain older content-hashed chunks for already-open browser pages.
 # With running build watchers, wait for successful builds before using --backend-only.
 if ! $backend_only; then

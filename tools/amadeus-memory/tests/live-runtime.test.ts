@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp,writeFile,rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { pathToFileURL, fileURLToPath } from 'node:url';
-import { Context,FiberState,type Fiber } from 'cordis';
-import Fs from '@cordisjs/fs';
-import NodeFs from '@cordisjs/fs-node';
-import Hmr from '@cordisjs/hmr';
+import { pathToFileURL } from 'node:url';
+import { Context,FiberState,type Fiber } from '@deepseek-ai/cordis';
+import Loader from '@deepseek-ai/cordis-plugin-loader';
 import { dispatch } from '../src/runtime/http.ts';
-import { settleReload } from '../src/plugins/live.ts';
+import { reconcileEntries } from '../src/runtime/host-reload.ts';
+import { readHostBuild,hostDir } from '../src/runtime/host-build.ts';
 
 function component(version:string) {
   return `export const name='test-admin';
@@ -23,34 +22,41 @@ export function apply(ctx) {
 }`;
 }
 
-/** @summary Verify the actual Cordis module replacement boundary, not a mocked reload. */
-test('HMR preserves host dependencies and accepted requests, aborts invalid imports and recovers failed consumers', {timeout:30000}, async()=>{
-  const dir=await mkdtemp(join(tmpdir(),'amadeus-live-'));
-  const file=join(dir,'admin.mjs');
+/** The actual build's native ESM entries import without starting a database or HTTP listener. */
+test('completed Host build exposes the standalone entry and native Loader plugin faces',async()=>{
+  const build=await readHostBuild();
   const ctx=new Context();
-  const hold=Promise.withResolvers<void>(), entered=Promise.withResolvers<void>();
-  const host=await ctx.use({name:'test-host',apply(ctx:Context){
-    ctx.provide('amadeusLiveTestGate',{hold:hold.promise,entered:()=>entered.resolve()});
-    ctx.provide('amadeusApi',{fetch:()=>new Response('unchanged API')});
-  }});
-  const fs=await ctx.use(Fs);
-  const nodeFs=await ctx.use(NodeFs);
-  const hmrFiber=await ctx.use(Hmr,{watch:{enabled:false,files:[],debounce:100}});
-  const hmr=ctx.std.hmr;
-  let admin:Fiber|undefined;
-  let consumer:Fiber|undefined;
+  const main=await import(new URL(build.host,hostDir).href);
+  assert.equal(typeof main.start,'function');
+  for(const name of Object.values(build.plugins)) {
+    const plugin=await import(new URL(name,hostDir).href);
+    assert.ok(ctx.registry.resolve(plugin.default??plugin),name);
+  }
+});
+
+/** Real Loader and Fiber lifecycle, no private Node cache manipulation or mock HMR. */
+test('Host replacement preserves accepted requests and stable providers, aborts invalid imports and recovers failed consumers',{timeout:30000},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'amadeus-live-'));
+  const ctx=new Context();
+  const hold=Promise.withResolvers<void>(),entered=Promise.withResolvers<void>();
   let oldRequest:Promise<Response>|undefined;
+  let consumer:Fiber|undefined;
+  async function publish(version:string,source=component(version)) {
+    const file='admin-'+version+'.mjs';
+    await writeFile(join(dir,file),source);
+    return {admin:'./'+file};
+  }
   try {
-    assert.ok(hmr);
-    const protectedUrl=new URL('../src/runtime/http.ts',import.meta.url);
-    assert.ok(hmr.hostModules.has(protectedUrl.href));
-    const protectedResult=await hmr.reconcile(()=>[fileURLToPath(protectedUrl)]);
-    assert.equal(protectedResult.settled.length,0);
-    assert.ok(protectedResult.skipped.length>0);
-    await writeFile(file,component('v1'));
-    admin=await ctx.use(await import(pathToFileURL(file).href));
-    assert.equal(admin.state,FiberState.ACTIVE);
-    consumer=await ctx.use({name:'test-handler-consumer',inject:['amadeusLiveTestHandler'],apply(ctx:Context){
+    await ctx.plugin(Loader,{baseUrl:pathToFileURL(dir+'/').href});
+    const host=await ctx.plugin({name:'test-host',apply(ctx:Context){
+      ctx.provide('amadeusLiveTestGate',{hold:hold.promise,entered:()=>entered.resolve()});
+      ctx.provide('amadeusApi',{fetch:()=>new Response('unchanged API')});
+    }});
+    assert.equal(host.state,FiberState.ACTIVE);
+    assert.deepEqual(await reconcileEntries(ctx,await publish('v1')),{changed:1,ready:true});
+    const initial=ctx.loader.resolve('admin').fiber!;
+    assert.equal(initial.state,FiberState.ACTIVE);
+    consumer=await ctx.plugin({name:'test-handler-consumer',inject:['amadeusLiveTestHandler'],apply(ctx:Context){
       const handler=ctx.get('amadeusLiveTestHandler');
       if(handler.version==='bad') throw new Error('Consumer initialization failed');
       ctx.provide('amadeusAdmin',handler);
@@ -61,39 +67,32 @@ test('HMR preserves host dependencies and accepted requests, aborts invalid impo
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v1');
     oldRequest=Promise.resolve(fetchAdmin(new Request('http://local/hold')));
     await entered.promise;
-    await writeFile(file,component('v2'));
-    const updated=await hmr.reconcile(()=>[file]);
-    assert.equal(updated.aborted.length,0);
-    assert.equal(updated.skipped.length,0);
-    assert.ok(updated.settled.length>0);
-    await consumer.await();
+    const v2=await publish('v2');
+    assert.deepEqual(await reconcileEntries(ctx,v2),{changed:1,ready:true});
+    assert.equal(initial.state,FiberState.DISPOSED);
+    const next=ctx.loader.resolve('admin').fiber!;
+    assert.notEqual(next,initial);
+    assert.equal(next.state,FiberState.ACTIVE);
     assert.equal(consumer.state,FiberState.ACTIVE);
-    assert.equal(admin.state,FiberState.ACTIVE);
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v2');
     assert.equal(ctx.get('amadeusApi'),api);
     assert.equal(await (await fetchApi(new Request('http://local/'))).text(),'unchanged API');
+    assert.deepEqual(await reconcileEntries(ctx,v2),{changed:0,ready:true});
+    assert.equal(ctx.loader.resolve('admin').fiber,next);
     hold.resolve();
     assert.equal(await (await oldRequest).text(),'v1');
 
-    await writeFile(file,'export function apply( {');
-    const aborted=await hmr.reconcile(()=>[file]);
-    assert.ok(aborted.aborted.length>0);
+    const broken=await publish('broken','export function apply( {');
+    await assert.rejects(()=>reconcileEntries(ctx,broken));
+    assert.equal(ctx.loader.resolve('admin').fiber,next);
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v2');
-    await writeFile(file,component('v3'));
-    const recovered=await hmr.reconcile(()=>[file]);
-    assert.equal(recovered.aborted.length,0);
-    await consumer.await();
+    assert.deepEqual(await reconcileEntries(ctx,await publish('v3')),{changed:1,ready:true});
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v3');
 
-    await writeFile(file,component('bad'));
-    await hmr.reconcile(()=>[file]);
-    assert.equal(await settleReload(ctx,new Set()),false);
+    assert.deepEqual(await reconcileEntries(ctx,await publish('bad')),{changed:1,ready:false});
     assert.equal(consumer.state,FiberState.FAILED);
     assert.equal((await fetchAdmin(new Request('http://local/'))).status,503);
-    await writeFile(file,component('v4'));
-    const previouslyFailed=new Set([consumer]);
-    await hmr.reconcile(()=>[file]);
-    assert.equal(await settleReload(ctx,previouslyFailed),true);
+    assert.deepEqual(await reconcileEntries(ctx,await publish('v4')),{changed:1,ready:true});
     assert.equal(consumer.state,FiberState.ACTIVE);
     assert.equal(await (await fetchAdmin(new Request('http://local/'))).text(),'v4');
     assert.equal(ctx.get('amadeusApi'),api);
@@ -101,11 +100,7 @@ test('HMR preserves host dependencies and accepted requests, aborts invalid impo
     hold.resolve();
     await oldRequest?.catch(()=>{});
     await consumer?.dispose();
-    await admin?.dispose();
-    await hmrFiber.dispose();
-    await nodeFs.dispose();
-    await fs.dispose();
-    await host.dispose();
+    await ctx.fiber.dispose();
     await rm(dir,{recursive:true,force:true});
   }
 });

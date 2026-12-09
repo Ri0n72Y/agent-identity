@@ -9,6 +9,9 @@ on:
       - 'tools/amadeus-memory/pnpm-lock.yaml'
       - 'tools/amadeus-memory/pnpm-workspace.yaml'
       - 'tools/amadeus-memory/tsconfig.json'
+      - 'tools/amadeus-memory/vite.config.ts'
+      - 'tools/amadeus-memory/tsdown*.config.ts'
+      - 'tools/amadeus-memory/compose.live.yaml'
       - 'tools/amadeus-memory/Dockerfile'
       - 'tools/amadeus-memory/compose.yaml'
       - 'tools/amadeus-memory/ops/**'
@@ -35,6 +38,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build:admin
+      - run: pnpm build:host
       - run: pnpm test
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet

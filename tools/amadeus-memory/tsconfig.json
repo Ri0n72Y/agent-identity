@@ -19,6 +19,7 @@
     "tests/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
-    "tsdown.config.ts"
+    "tsdown.config.ts",
+    "tsdown.host.config.ts"
   ]
 }

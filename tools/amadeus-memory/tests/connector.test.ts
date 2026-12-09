@@ -12,7 +12,7 @@ import { createApp } from '../src/app.ts';
 import { createTaskSummaryService } from '../src/task-summary/service.ts';
 import { nextTurnId, isTurnId, snowflakeEpoch } from '../src/tsp/identity.ts';
 import { normalizeIdentifiedTurn, eventTime, buildTurn } from '../src/tsp/time.ts';
-import { Context, Logger } from 'cordis';
+import { Context, Logger } from '@deepseek-ai/cordis';
 import { configureLogger, createDiagnostics } from '../src/debug.ts';
 import type { DebugLog } from '../src/debug.ts';
 import { createAdminApp } from '../src/admin/app.ts';

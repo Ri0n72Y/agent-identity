@@ -1,14 +1,13 @@
-# Optional active-development mode. Build the host Dashboard before starting.
+# Optional active-development mode. Build both Host and Dashboard before starting.
 # All executable dependencies still come from the immutable image.
 services:
   memory:
     environment:
       MEMORY_LIVE: "1"
-    command: ["node", "--expose-internals", "src/start.ts"]
     volumes:
       - type: bind
-        source: ./src
-        target: /app/src
+        source: ./dist/host
+        target: /app/dist/host
         read_only: true
         bind:
           create_host_path: false
