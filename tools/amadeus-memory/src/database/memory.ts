@@ -5,6 +5,7 @@ import type { Database } from './surreal.ts';
 import { storedRecordSchema, recordSchema, getSchema, maxTspSummaryBytes } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import { nextTurnId } from '../tsp/identity.ts';
+import { buildTurn, normalizeIdentifiedTurn } from '../tsp/time.ts';
 import type { TspPage, TspService } from '../tsp/service.ts';
 import { taskSummarySchema, setTaskSummarySchema, getTaskSummarySchema, taskRefs, projectedTaskSchema, projectTask, expandedTaskLists } from '../task-summary/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
@@ -15,7 +16,12 @@ const maxPage = 4 * maxRecord;
 // Lexicographic ordering of fixed-width decimal strings preserves 63-bit precision.
 // External IDs and all API representations remain unchanged.
 export const orderKey = (id: string) => id.padStart(19, '0');
-export const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, orderKey';
+export const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, createdAt, updatedAt, orderKey';
+// The same effective-time predicate is used by every dated DB query. ISO UTC strings sort chronologically.
+export function timeCondition(from?: string, to?: string) {
+  const bounds = (field:string) => [from !== undefined ? field + ' >= $from' : '', to !== undefined ? field + ' < $to' : ''].filter(Boolean).join(' AND ');
+  return '((timestamp != NULL AND timestamp != NONE AND ' + bounds('timestamp') + ') OR ((timestamp = NULL OR timestamp = NONE) AND ' + bounds('createdAt') + '))';
+}
 export const taskFields = 'taskId, summary, summarized, `new`';
 export function* batches<T>(values: T[], size: number) {
   for (let i = 0; i < values.length; i += size) yield values.slice(i, i + size);
@@ -82,11 +88,8 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
           throw new FileError(409, 'Source conflicts with the existing Turn; use a distinct Session ID.');
         // Reserve before the write: an uncertain outcome must never reuse an ID.
         const turnId = previous?.turnId ?? (last = nextTurnId(last)).toString();
-        const record: StoredTurn = {
-          ...original, turnId, source: original.source ?? previous?.source ?? null,
-          project: original.project ?? previous?.project ?? null,
-          timestamp: original.timestamp ?? previous?.timestamp ?? null,
-        };
+        const record = buildTurn(original, turnId, previous);
+        if (record === previous) return turnId;
         const bytes = checkSize(record);
         log('tsp.write.begin', { turnId, bytes });
         const verb = previous ? 'UPDATE' : 'CREATE';
@@ -121,9 +124,9 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       } else {
         if (q.source !== undefined) { conditions.push('source = $source'); vars.source = q.source; }
         if (q.project !== undefined) { conditions.push('project = $project'); vars.project = q.project; }
-        if (q.from !== undefined || q.to !== undefined) conditions.push('timestamp != NULL AND timestamp != NONE');
-        if (q.from !== undefined) { conditions.push('timestamp >= $from'); vars.from = q.from; }
-        if (q.to !== undefined) { conditions.push('timestamp < $to'); vars.to = q.to; }
+        if (q.from !== undefined || q.to !== undefined) conditions.push(timeCondition(q.from,q.to));
+        if (q.from !== undefined) vars.from = q.from;
+        if (q.to !== undefined) vars.to = q.to;
         if (q.beforeTurnId !== undefined) { conditions.push('orderKey < $cursorBefore'); vars.cursorBefore = orderKey(q.beforeTurnId); }
       }
       const result = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE ' + conditions.join(' AND ') +
@@ -183,7 +186,8 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
 }
 
 // Import only already migrated canonical JSON. Refuse conflicting data, never overwrite.
-export async function importTurn(db: Database, record: StoredTurn): Promise<boolean> {
+export async function importTurn(db: Database, input: unknown): Promise<boolean> {
+  const record = normalizeIdentifiedTurn(input);
   checkSize(record);
   const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey = $key OR (sessionId = $sessionId AND turn = $turn);',
     { key: orderKey(record.turnId), sessionId: record.sessionId, turn: record.turn });

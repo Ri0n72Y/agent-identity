@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isIPv4 } from 'node:net';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const base = resolve(import.meta.dirname, '..', 'dist');
@@ -60,5 +61,13 @@ export function readRuntimeConfig() {
   if (![port, adminPort].every(p => Number.isInteger(p) && p >= 1 && p <= 65535) || port === adminPort)
     throw new Error('Invalid listener ports.');
   if (host !== '127.0.0.1' && host !== '0.0.0.0') throw new Error('Invalid BIND_HOST.');
-  return { port, adminPort, host, key: secret('LOCAL_API_KEY'), adminPublicOrigin: process.env.ADMIN_PUBLIC_ORIGIN || undefined };
+  const lanIP = process.env.ADMIN_LAN_IP || undefined;
+  if (lanIP && (!isIPv4(lanIP) || !/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(lanIP)))
+    throw new Error('ADMIN_LAN_IP must be an explicit RFC1918 IPv4 address.');
+  const memoryTimeZone = process.env.MEMORY_TIME_ZONE || 'Asia/Shanghai';
+  new Intl.DateTimeFormat('en', { timeZone: memoryTimeZone });
+  return { port, adminPort, host, key: secret('LOCAL_API_KEY'),
+    adminPublicOrigin: process.env.ADMIN_PUBLIC_ORIGIN || undefined,
+    adminLanOrigin: lanIP ? 'http://' + lanIP + ':' + adminPort : undefined,
+    memoryTimeZone };
 }

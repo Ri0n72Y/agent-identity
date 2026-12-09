@@ -2,54 +2,67 @@ import { FileError } from '../filesystem/types.ts';
 import type { Database } from '../database/surreal.ts';
 import type { Catalog } from '../database/catalog.ts';
 import { debug } from '../debug.ts';
-import { getShortMemorySchema, shortIndexSchema } from './protocol.ts';
-import type { GetShortMemory, ShortIndex } from './protocol.ts';
+import { eventTime } from '../tsp/time.ts';
+import { getShortMemorySchema, diarySchema } from './protocol.ts';
+import type { GetShortMemory, Diary } from './protocol.ts';
+import { dayKey, dayStart, shiftDay, selectedDays } from './dates.ts';
 import { renderShortMemory } from './render.ts';
+import type { DayMemory } from './render.ts';
 
 type Serialize = <T>(work: () => Promise<T>) => Promise<T>;
-const empty: ShortIndex = { revision: 0, throughTurnId: null, entries: [] };
+const maxBytes = 4 * 1024 * 1024;
 
-export function createShortMemory(db: Database, catalog: Catalog, serialize: Serialize) {
-  async function readIndex(): Promise<ShortIndex> {
-    const rows = await db.rows('SELECT revision, throughTurnId, entries FROM short_memory:current;');
-    return rows.length ? shortIndexSchema.parse(rows[0]) : empty;
-  }
+export function createShortMemory(db: Database, catalog: Catalog, serialize: Serialize, zone = 'Asia/Shanghai') {
+  dayKey(Date.now(), zone);
   async function get(input: GetShortMemory) {
     const parsed = getShortMemorySchema.safeParse(input);
     if (!parsed.success) throw new FileError(400, 'Invalid Short Memory read arguments.');
-    const { view, pendingLimit } = parsed.data;
+    const query = parsed.data, today = dayKey(Date.now(), zone), selected = selectedDays(query, today);
+    // Read-only recovery does not hold the global mutation queue. Results are a
+    // live view: concurrent source edits may be reflected by the next read.
+    const diaries = new Map((await catalog.diariesForDates(selected.filter(d=>!d.raw).map(d=>d.date))).map(d=>[d.date,d]));
+    const origins = await catalog.rangeOrigins(dayStart(selected[0].date,zone),dayStart(shiftDay(selected.at(-1)!.date,1),zone));
+    const sourceDays = new Map(origins.map(o=>[o.turnId,dayKey(Date.parse(o.eventTime),zone)]));
+    const rawDates = new Set(selected.filter(d=>d.raw || !diaries.has(d.date)).map(d=>d.date));
+    const records = await catalog.turnsByIds(origins.filter(o=>rawDates.has(sourceDays.get(o.turnId)!)).map(o=>o.turnId));
+    const days: DayMemory[] = selected.map(({date})=>{
+      const diary=diaries.get(date);
+      return {date,kind:diary?'diary':'raw',summary:diary?.summary ?? null,records:[],tasks:[],needsDiary:false};
+    });
+    const byDay = new Map(days.map(day=>[day.date,day]));
+    for(const record of records) {
+      const day=byDay.get(dayKey(Date.parse(eventTime(record)),zone));
+      if(day?.kind==='raw') day.records.push(record);
+    }
+    for(const task of await catalog.tasksForTurns(origins.map(o=>o.turnId))) {
+      const dates=new Set(task.turnIds.map(id=>sourceDays.get(id)).filter((d):d is string=>d!==undefined));
+      for(const date of dates) byDay.get(date)?.tasks.push({taskId:task.taskId,timeRange:task.timeRange});
+    }
+    for(const {date,raw} of selected) {
+      const day=byDay.get(date)!;
+      day.needsDiary=day.kind==='raw' && date<today && day.records.length>0 && !raw;
+    }
+    const result = query.format==='json'
+      ? {format:'json' as const,timezone:zone,days}
+      : {format:'markdown' as const,timezone:zone,
+          days:days.map(({date,kind,needsDiary})=>({date,kind,needsDiary})),
+          document:renderShortMemory(days,query.view ?? 'project')};
+    if (Buffer.byteLength(JSON.stringify(result)) > maxBytes)
+      throw new FileError(413, 'Short Memory exceeds 4 MiB; read fewer days or page through get_tsp.');
+    return result;
+  }
+  async function setDiary(input: Diary) {
+    const parsed = diarySchema.safeParse(input);
+    if (!parsed.success) throw new FileError(400, 'Invalid Diary arguments.');
+    const diary = parsed.data;
+    if (Buffer.byteLength(JSON.stringify(diary)) > 1024 * 1024)
+      throw new FileError(413, 'Diary exceeds 1 MiB.');
     return serialize(async () => {
-      const index = await readIndex();
-      const pending = await catalog.pending(index.throughTurnId, pendingLimit);
-      if (view === 'index') return { ...index, pending };
-      const document = renderShortMemory(await catalog.resolve(index.entries), view);
-      if (Buffer.byteLength(document) > 4 * 1024 * 1024)
-        throw new FileError(413, 'Short Memory document exceeds 4 MiB; read index view and reduce references.');
-      return { ...index, document, pending };
+      await db.query('UPSERT type::record("diary", $day) CONTENT $data RETURN NONE;', { day: diary.date, data: diary });
+      debug('diary.write.complete', { date: diary.date });
+      return { ok: true as const, date: diary.date };
     });
   }
-  async function set(input: ShortIndex) {
-    const parsed = shortIndexSchema.safeParse(input);
-    if (!parsed.success) throw new FileError(400, 'Invalid Short Memory index.');
-    const candidate = parsed.data;
-    return serialize(async () => {
-      const previous = await readIndex();
-      if (candidate.revision !== previous.revision) throw new FileError(409, 'Short Memory changed; reload before updating.');
-      if (candidate.throughTurnId !== previous.throughTurnId) {
-        // Only advance within the next bounded pending batch. A caller explicitly
-        // decides which experiences to retain; the cursor is not event time.
-        const next = await catalog.pending(previous.throughTurnId, 20);
-        if (!candidate.throughTurnId || !next.records.some(r => r.turnId === candidate.throughTurnId))
-          throw new FileError(409, 'Cursor must identify a turn in the next pending batch.');
-      }
-      await catalog.validateRefs(candidate.entries);
-      if (previous.revision >= Number.MAX_SAFE_INTEGER) throw new FileError(409, 'Short Memory revision exhausted.');
-      const updated: ShortIndex = { ...candidate, revision: previous.revision + 1 };
-      await db.query('UPSERT short_memory:current CONTENT $data RETURN NONE;', { data: updated });
-      debug('short.write.complete', { revision: updated.revision, entries: updated.entries.length });
-      return { ok: true as const, revision: updated.revision };
-    });
-  }
-  return { get, set };
+  return { get, setDiary };
 }
 export type ShortMemoryService = ReturnType<typeof createShortMemory>;

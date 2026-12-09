@@ -30,15 +30,17 @@ const metadataSchema = z.object({
 export const unknownMetadata = { source: null, project: null, timestamp: null } as const;
 export type TurnMetadata = z.infer<typeof metadataSchema>;
 
-// Old callers may omit metadata. Omission/null means unknown, not a request to erase.
+// Source/project omission or null preserves prior metadata. Timestamp omission preserves; explicit null clears the historical override.
 export const recordSchema = legacyRecordSchema.extend({
   source: metadataSchema.shape.source.optional(),
   project: metadataSchema.shape.project.optional(),
   timestamp: metadataSchema.shape.timestamp.optional(),
 });
-export const storedRecordSchema = legacyStoredRecordSchema.extend(metadataSchema.shape);
+export const oldStoredRecordSchema = legacyStoredRecordSchema.extend(metadataSchema.shape);
+export const storedRecordSchema = oldStoredRecordSchema.extend({createdAt:timestamp,updatedAt:timestamp.nullable()});
+export const identifiedRecordSchema = z.union([storedRecordSchema,oldStoredRecordSchema]);
 export const migrationRecordSchema = z.union([
-  storedRecordSchema, legacyStoredRecordSchema, legacyRecordSchema,
+  storedRecordSchema, oldStoredRecordSchema, legacyStoredRecordSchema, legacyRecordSchema,
 ]);
 
 export const metadataQuerySchema = z.object({

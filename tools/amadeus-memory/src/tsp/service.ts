@@ -5,6 +5,7 @@ import type { FileSystemService } from '../filesystem/types.ts';
 import { getSchema, migrationRecordSchema, recordSchema, storedRecordSchema, unknownMetadata, maxTspSummaryBytes } from './protocol.ts';
 import type { GetTsp, StoredTurn, TurnMetadata, TurnSummaryRecord } from './protocol.ts';
 import { nextTurnId } from './identity.ts';
+import { buildTurn, eventTime, normalizeIdentifiedTurn } from './time.ts';
 
 const directory = 'tsp/turn-summary';
 const MAX_RECORD_BYTES = 1024 * 1024;
@@ -57,11 +58,11 @@ function parseStored(text: string, sessionId: string, turn: number, legacy = fal
 }
 
 type Location = { sessionId: string; turn: number };
-type IndexedTurn = Location & TurnMetadata;
+type IndexedTurn = Location & TurnMetadata & Pick<StoredTurn,'createdAt'>;
 
 function indexFields(record: StoredTurn): IndexedTurn {
-  const { sessionId, turn, source, project, timestamp } = record;
-  return { sessionId, turn, source, project, timestamp };
+  const { sessionId, turn, source, project, timestamp, createdAt } = record;
+  return { sessionId, turn, source, project, timestamp, createdAt };
 }
 
 export async function createTspService(fs: FileSystemService): Promise<TspService> {
@@ -92,7 +93,7 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
   }
 
   // Inspect all existing IDs before allocating any new IDs. Upgrade old records in place.
-  // No event time or origin is inferred from file dates, Session names or ID timestamps.
+  // Old creation times use ID allocation time; history overrides and unknown revision times remain unchanged.
   const legacy: Location[] = [];
   for (const session of await listIfPresent(directory)) {
     if (session.type !== 'directory' || !/^(?:[0-9a-f]{2}){1,120}$/.test(session.name)) continue;
@@ -103,18 +104,18 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
       .map(entry => Number(entry.name.slice(0, -5))).filter(Number.isSafeInteger).sort((a, b) => a - b);
     for (const turn of turns) {
       const record = parseStored(await fs.read(recordPath(sessionId, turn)), sessionId, turn, true);
-      if ('turnId' in record) register({ ...unknownMetadata, ...record });
-      if (!('source' in record)) legacy.push({ sessionId, turn });
+      if ('turnId' in record) register(normalizeIdentifiedTurn({ ...unknownMetadata, ...record }));
+      if (!('createdAt' in record)) legacy.push({ sessionId, turn });
     }
   }
   for (const { sessionId, turn } of legacy) {
     const path = recordPath(sessionId, turn);
     const original = parseStored(await fs.read(path), sessionId, turn, true);
     const previousId = 'turnId' in original ? original.turnId : undefined;
-    if ('source' in original || byPath.get(path) !== previousId) {
+    if ('createdAt' in original || byPath.get(path) !== previousId) {
       throw new Error('TSP changed during startup migration.');
     }
-    const record: StoredTurn = { ...unknownMetadata, ...original, turnId: previousId ?? nextTurnId(last).toString() };
+    const record = normalizeIdentifiedTurn({ ...unknownMetadata, ...original, turnId: previousId ?? nextTurnId(last).toString() });
     await fs.write(path, serialize(record));
     if (!previousId) register(record);
     debug('tsp.migrate.complete', { path, turnId: record.turnId });
@@ -128,7 +129,7 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
     let record: StoredTurn;
     try {
       const parsed = parseStored(text, sessionId, turn);
-      if (!('source' in parsed) || !('turnId' in parsed) || byPath.get(path) !== parsed.turnId) throw new Error('Turn ID mismatch.');
+      if (!('createdAt' in parsed) || byPath.get(path) !== parsed.turnId) throw new Error('Turn ID mismatch.');
       record = parsed;
     } catch {
       log('tsp.read.invalid', { path, reason: 'Persisted TSP identity or schema mismatch.' });
@@ -159,13 +160,8 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
             if (!missing(error)) throw error;
           }
         }
-        const record: StoredTurn = {
-          ...original,
-          turnId: existingId ?? nextTurnId(last).toString(),
-          source: original.source ?? previous?.source ?? null,
-          project: original.project ?? previous?.project ?? null,
-          timestamp: original.timestamp ?? previous?.timestamp ?? null,
-        };
+        const record = buildTurn(original, existingId ?? nextTurnId(last).toString(), previous);
+        if (record === previous) return record.turnId;
         const text = serialize(record);
         const bytes = Buffer.byteLength(text, 'utf8');
         log('tsp.write.begin', { path, turnId: record.turnId, bytes });
@@ -196,8 +192,7 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
           if (query.source !== undefined && entry.source !== query.source) return false;
           if (query.project !== undefined && entry.project !== query.project) return false;
           if (from === undefined && to === undefined) return true;
-          if (entry.timestamp === null) return false;
-          const time = Date.parse(entry.timestamp);
+          const time = Date.parse(eventTime(entry));
           return (from === undefined || time >= from) && (to === undefined || time < to);
         }).sort(([a], [b]) => BigInt(a) > BigInt(b) ? -1 : 1);
         log('tsp.query.begin', { matches: matches.length, limit: query.limit ?? 10 });

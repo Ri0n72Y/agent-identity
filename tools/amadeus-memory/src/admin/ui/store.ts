@@ -16,7 +16,7 @@ export const taskProjections = {
 export type TaskMode = keyof typeof taskProjections;
 export const isTaskEditMode = (mode:TaskMode) => mode==='recent' || mode==='refs';
 type TaskFields = Omit<TaskRead,'newRecords'|'summarizedRecords'>;
-export type TspDraft = { summary: string; needsRead: boolean };
+export type TspDraft = { summary: string; needsRead: boolean; timestamp?: string };
 export type TaskDraft = TspDraft & { covered: string[] };
 type MemoryState = {
   detail: MemoryRef | null;
@@ -46,6 +46,7 @@ type MemoryState = {
   saveTask: ()=>Promise<void>;
   editTsp: ()=>void;
   setTspSummary: (summary:string)=>void;
+  setTspTimestamp: (timestamp:string)=>void;
   cancelTsp: ()=>void;
   saveTsp: ()=>Promise<void>;
 };
@@ -207,6 +208,11 @@ export const useMemoryStore = create<MemoryState>()(
       if(s.pending || !id || !s.tspDrafts[id] || s.tspDrafts[id].needsRead) return;
       set(d => { d.tspDrafts[id].summary=summary; d.tspError=''; });
     },
+    setTspTimestamp(timestamp) {
+      const s=get(),id=activeTurnId(s);
+      if(s.pending || !id || !s.tspDrafts[id] || s.tspDrafts[id].needsRead) return;
+      set(d => { d.tspDrafts[id].timestamp=timestamp; d.tspError=''; });
+    },
     cancelTsp() {
       const s=get(),id=activeTurnId(s);
       if(s.pending || !id || s.tspDrafts[id]?.needsRead) return;
@@ -218,20 +224,26 @@ export const useMemoryStore = create<MemoryState>()(
       const record=s.turns[id],draft=s.tspDrafts[id];
       if(!draft || draft.needsRead) return;
       const summary=draft.summary;
+      const timestamp=draft.timestamp === undefined ? undefined : draft.timestamp.trim() || null;
+      if(timestamp && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) || !Number.isFinite(Date.parse(timestamp)))) { set(d=>{d.tspError='请输入带时区的 ISO 8601 事件时间。';}); return; }
       if(!summary.trim()) { set(d => { d.tspError='请输入正文。'; }); return; }
       set(d => { d.pending=true; d.tspError=''; d.tspDrafts[id].needsRead=true; });
+      let writeConfirmed = false;
       try {
-        const result=await post('/tsp/write',{sessionId:record.sessionId,turn:record.turn,summary});
+        const result=await post('/tsp/write',{sessionId:record.sessionId,turn:record.turn,summary,...(timestamp!==undefined && timestamp!==record.timestamp?{timestamp}:{})});
         if(result.turnId!==id) throw new Error('返回的 Turn ID 不匹配');
+        writeConfirmed = true;
+        const saved=(await post('/tsp/get',{turnId:id})).records[0];
+        if(!saved || saved.turnId!==id) throw new Error('无法确认保存后的记录');
         set(d => {
-          d.turns[id].summary=summary; delete d.tspDrafts[id]; d.refresh++;
+          d.turns[id]=saved; delete d.tspDrafts[id]; d.refresh++;
           if(d.detail?.type==='tsp') { d.detail=null; d.turns={}; }
         });
       } catch(error) {
         set(d => {
-          const rejected=rejectedWrite(error);
+          const rejected=!writeConfirmed && rejectedWrite(error);
           d.tspDrafts[id].needsRead=!rejected;
-          d.tspError=(rejected ? '保存被拒绝：' : '保存未确认：')+message(error);
+          d.tspError=(writeConfirmed ? '已保存，重新读取失败：' : rejected ? '保存被拒绝：' : '保存未确认：')+message(error);
         });
       } finally { set(d => { d.pending=false; }); }
     },

@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { TaskRead } from '../../task-summary/protocol.ts';
 import type { StoredTurn } from '../../tsp/protocol.ts';
-import { Alert, Badge, Button, Checkbox, Dialog, Field, FieldGroup, FieldLabel, FieldLegend, FieldSet, Select, Separator, Skeleton, Textarea } from './components.tsx';
+import { Alert, Badge, Button, Checkbox, Dialog, Field, FieldGroup, FieldLabel, FieldLegend, FieldSet, Input, Select, Separator, Skeleton, Textarea } from './components.tsx';
 import { TurnCard, turnOrigin } from './records.tsx';
 import { useMemoryStore, taskView, activeTurnId, isTaskEditMode } from './store.ts';
 import type { TaskMode, TaskDraft, TspDraft } from './store.ts';
@@ -41,32 +41,34 @@ function TspPanel() {
   if(error) return <div className="stack"><Alert>{error}</Alert><Button disabled={s.pending} onClick={()=>void s.readSource()}>重新读取</Button></div>;
   if(!record) return <Skeleton />;
   return <TspPanelView record={record} draft={draft} pending={s.pending} error={s.tspError}
-    onEdit={s.editTsp} onChange={s.setTspSummary} onCancel={s.cancelTsp}
+    onEdit={s.editTsp} onChange={s.setTspSummary} onTimestamp={s.setTspTimestamp} onCancel={s.cancelTsp}
     onSave={()=>void s.saveTsp()} onRead={()=>void s.readSource()} />;
 }
 
 type TspPanelViewProps = {
   record:StoredTurn; draft?:TspDraft; pending:boolean; error:string;
-  onEdit:()=>void; onChange:(summary:string)=>void; onCancel:()=>void; onSave:()=>void; onRead:()=>void;
+  onEdit:()=>void; onChange:(summary:string)=>void; onTimestamp:(timestamp:string)=>void; onCancel:()=>void; onSave:()=>void; onRead:()=>void;
 };
 /** @summary Show the current database text beside an independent recoverable draft. */
-function TspPanelView({record,draft,pending,error,onEdit,onChange,onCancel,onSave,onRead}:TspPanelViewProps) {
+function TspPanelView({record,draft,pending,error,onEdit,onChange,onTimestamp,onCancel,onSave,onRead}:TspPanelViewProps) {
   const inputId=useId();
   return <div className="stack">
     <p className="record-id">{record.turnId}</p>
     <p className="muted">{turnOrigin(record)}</p><p className="muted">Session: {record.sessionId}</p>
+    <p className="muted">创建：{record.createdAt} · 更新：{record.updatedAt??'历史记录，未知'}</p>
     <pre>{record.summary}</pre>
     {draft ? <form className="stack" onSubmit={e=>{e.preventDefault();onSave();}}>
-      <Field><FieldLabel htmlFor={inputId}>Summary 草稿（身份与 Metadata 保持不变）</FieldLabel>
+      <Field><FieldLabel htmlFor={inputId}>Summary 草稿（身份保持不变）</FieldLabel>
         <Textarea id={inputId} rows={8} value={draft.summary} disabled={pending || draft.needsRead} onChange={e=>onChange(e.target.value)} /></Field>
+      <Field><FieldLabel htmlFor={inputId+'-time'}>历史时间覆盖（可选，ISO 8601，带时区）</FieldLabel><Input id={inputId+'-time'} value={draft.timestamp??record.timestamp??''} placeholder="2026-12-09T21:30:00+08:00" disabled={pending||draft.needsRead} onChange={e=>onTimestamp(e.target.value)} /><p className="muted">仅在导入或修正历史经历时填写；清空覆盖值则恢复使用创建时间。</p></Field>
       {error && <Alert>{error}</Alert>}
       <div className="actions">
         {draft.needsRead && !pending ? <Button onClick={onRead}>重新读取</Button> :
-          <Button type="submit" disabled={pending}>{pending?'处理中…':'保存正文'}</Button>}
+          <Button type="submit" disabled={pending}>{pending?'处理中…':'保存 TSP'}</Button>}
         <Button variant="outline" disabled={pending || draft.needsRead} onClick={onCancel}>取消编辑</Button>
       </div>
       <p className="muted">未提交草稿保留在当前浏览器标签页。</p>
-    </form> : <Button disabled={pending} onClick={onEdit}>编辑 TSP 正文</Button>}
+    </form> : <Button disabled={pending} onClick={onEdit}>编辑 TSP</Button>}
     <CopyJson value={record} />
   </div>;
 }

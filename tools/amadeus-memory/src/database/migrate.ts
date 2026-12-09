@@ -5,7 +5,7 @@ import { FileError } from '../filesystem/types.ts';
 import { loadSecrets, readDatabaseConfig } from '../config.ts';
 import { createDatabase, initializeDatabase } from './surreal.ts';
 import { importTurn, importTask } from './memory.ts';
-import { storedRecordSchema } from '../tsp/protocol.ts';
+import { normalizeIdentifiedTurn } from '../tsp/time.ts';
 import { convertLegacyTask, taskRefs } from '../task-summary/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
@@ -69,7 +69,7 @@ async function run() {
       for (const file of await entries(join(directory, session.name))) {
         record = 'tsp/turn-summary/'+session.name+'/'+file.name;
         if (!file.isFile() || !/^[1-9]\d*\.json$/.test(file.name)) throw new Error('Unexpected TSP file.');
-        const r = storedRecordSchema.parse(await json(join(directory, session.name, file.name)));
+        const r = normalizeIdentifiedTurn(await json(join(directory, session.name, file.name)));
         if (r.sessionId !== sessionId || r.turn + '.json' !== file.name || ids.has(r.turnId))
           throw new Error('Duplicate or mismatched source identity.');
         ids.add(r.turnId);

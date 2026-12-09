@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readRuntimeConfig } from './config.ts';
 import { createClient } from './client.ts';
+import { dayKey, shiftDay, dayStart } from './short-memory/dates.ts';
+import { createDatabase } from './database/surreal.ts';
+import { importTurn } from './database/memory.ts';
+import { normalizeIdentifiedTurn } from './tsp/time.ts';
+import { readDatabaseConfig } from './config.ts';
 
-// This acceptance changes the singleton Short Memory index. NEVER run on a real
-// memory database. Require both explicit intent and a completely empty database.
-assert.deepEqual(process.argv.slice(2), ['--disposable'], 'Run only on a fresh disposable Compose instance.');
+// This acceptance writes TSPs, Tasks and diaries. NEVER run on a real memory database.
+const args=process.argv.slice(2);
+const verifyDate=args[0]==='--verify-diary' && args.length===2 ? args[1] : undefined;
+if(!verifyDate) assert.deepEqual(args, ['--disposable'], 'Run only on a fresh disposable Compose instance.');
 // The launch token belongs to the running server, not to this separate process.
 if (process.stdin.isTTY) throw new Error('Pass the current launch token through stdin; see DEPLOYMENT.md.');
 const launchToken = readFileSync(0, 'utf8').trim();
@@ -29,15 +35,39 @@ async function call(path: string, args: object, status = 200) {
   assert.equal(response.status, status, path);
   return response.data;
 }
-const empty = await call('/short-memory/get', { view: 'index' });
-assert.deepEqual(empty, { revision: 0, throughTurnId: null, entries: [], pending: { records: [], more: false } },
-  'Refusing to change a nonempty database.');
-assert.deepEqual((await call('/task/list', {})).records, []);
-assert.equal((await call('/prompt/get', { name: 'short_memory' })).name, 'short_memory');
-const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', project: 'Test A', timestamp: '2026-12-07T08:00:00Z' };
+if(verifyDate) {
+  const stored=await call('/short-memory/get',{date:verifyDate,format:'json'});
+  assert.equal(stored.days[0].summary,'REVISED DIARY');
+  assert.equal(stored.days[0].kind,'diary');
+  assert.ok(stored.days[0].tasks.length>0);
+  console.log('PASS: diary and Task reference persisted across restart: '+verifyDate);
+  process.exit(0);
+}
+// Check all underlying tables, not just the default date view.
+const db = createDatabase(readDatabaseConfig());
+for (const table of ['tsp','task_summary','diary']) {
+  assert.deepEqual(await db.rows('SELECT id FROM ' + table + ' LIMIT 1;'), [], 'Refusing to change a nonempty database.');
+}
+const today = dayKey(Date.now(),config.memoryTimeZone), yesterday = shiftDay(today,-1), before = shiftDay(today,-2);
+const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', project: 'Test A', timestamp: dayStart(before,config.memoryTimeZone) };
 const a = (await call('/tsp/write', first)).turnId;
-const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', project: 'Test B', timestamp: '2026-12-07T09:00:00Z' })).turnId;
-const c = (await call('/tsp/write', { sessionId: first.sessionId, turn: 3, summary: 'THIRD RAW' })).turnId;
+const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', project: 'Test B', timestamp: dayStart(yesterday,config.memoryTimeZone) })).turnId;
+const started=Date.now();
+const c = (await call('/tsp/write', {sessionId:first.sessionId,project:first.project,turn:3,summary:'THIRD RAW'})).turnId;
+const live=(await call('/tsp/get',{turnId:c})).records[0];
+assert.equal(live.timestamp,null);
+assert.equal(live.createdAt,live.updatedAt);
+assert.ok(Date.parse(live.createdAt)>=started && Date.parse(live.createdAt)<=Date.now());
+assert.equal(dayKey(Date.parse(live.createdAt),config.memoryTimeZone),today);
+await call('/tsp/write',{sessionId:first.sessionId,turn:3,summary:'THIRD RAW'});
+assert.deepEqual((await call('/tsp/get',{turnId:c})).records[0],live);
+const legacy={sessionId:first.sessionId,turn:4,summary:'UNKNOWN TIME',source:null,project:null,timestamp:null,turnId:'4194304'};
+assert.equal(await importTurn(db,legacy),true);
+assert.equal(await importTurn(db,legacy),false);
+const legacyStored=normalizeIdentifiedTurn(legacy);
+const legacyId=legacy.turnId;
+assert.deepEqual((await call('/tsp/get',{turnId:legacyId})).records,[legacyStored]);
+assert.deepEqual((await call('/tsp/get',{from:legacyStored.createdAt,to:new Date(Date.parse(legacyStored.createdAt)+1).toISOString()})).records,[legacyStored]);
 const taskId = (await call('/task/set', { summary: null, summarized: [], new: [a] })).taskId;
 assert.deepEqual((await call('/task/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a]);
 await call('/task/set',{taskId,summary:null,summarized:[],new:[a,b]});
@@ -60,47 +90,72 @@ assert.deepEqual(audit.summarizedRecords,history.summarizedRecords);
 assert.deepEqual(audit.newRecords,history.newRecords);
 await call('/task/get',{taskId,fields:['unknown']},400);
 await call('/task/set',{taskId,summary:'TASK RESULT',summarized:[a,b],new:[b]},400);
-const pending = await call('/short-memory/get', { view: 'index', pendingLimit: 2 });
-assert.deepEqual(pending.pending.records.map((r: { turnId: string }) => r.turnId), [a,b]);
-assert.equal(pending.pending.more,true);
-const entries = [{type:'task',id:taskId},{type:'tsp',id:b},{type:'tsp',id:c}];
-const initial = { revision:0,throughTurnId:b,entries };
-assert.deepEqual(await call('/short-memory/set',initial),{ok:true,revision:1});
-const current = await call('/short-memory/get',{view:'project'});
-assert.equal(current.revision,1);
-assert.match(current.document,/TASK RESULT/);
-assert.match(current.document,/Test A.*Test B/);
-assert.match(current.document,/THIRD RAW/);
-assert.doesNotMatch(current.document,/SECOND RAW/);
-assert.match(current.document,/New experiences \(1 unsummarized TSP\)/);
-assert.ok(!current.document.includes(a) && !current.document.includes(b));
-assert.deepEqual(current.pending.records.map((r: { turnId: string })=>r.turnId),[c]);
-await call('/short-memory/set',initial,409);
-await call('/short-memory/set',{...initial,revision:1,throughTurnId:a},409);
-await call('/short-memory/set',{...initial,revision:1,entries:[{type:'task',id:'00000000-0000-4000-8000-000000000001'}]},422);
-// New experiences are read live; compression remains an explicit write.
-assert.equal((await call('/tsp/write',{...first,turn:2,summary:'SECOND REVISED',project:'Test B',timestamp:'2026-12-07T10:00:00Z'})).turnId,b);
-const pendingTask = await call('/task/get',{taskId});
-assert.equal(pendingTask.summary,'TASK RESULT');
-assert.equal(pendingTask.newRecords[0].summary,'SECOND REVISED');
-assert.doesNotMatch((await call('/short-memory/get',{view:'time'})).document,/SECOND REVISED/);
-await call('/task/set',{taskId,summary:'COMPRESSED BOTH',summarized:[a,b],new:[]});
-const compressed = await call('/short-memory/get',{view:'project'});
-assert.match(compressed.document,/COMPRESSED BOTH/);
-assert.doesNotMatch(compressed.document,/SECOND REVISED/);
-await call('/task/set',{taskId,summary:'SPLIT TASK',summarized:[a],new:[]});
-const split = await call('/short-memory/get',{view:'time'});
-assert.match(split.document,/SPLIT TASK/);
-assert.match(split.document,/SECOND REVISED/);
-assert.doesNotMatch(split.document,/COMPRESSED BOTH/);
-const secondTask = (await call('/task/set',{summary:'NEW TASK',summarized:[b],new:[]})).taskId;
-assert.deepEqual(await call('/short-memory/set',{revision:1,throughTurnId:c,entries:[{type:'task',id:secondTask},{type:'tsp',id:c}]}),{ok:true,revision:2});
-const rolled = await call('/short-memory/get',{view:'project'});
-assert.match(rolled.document,/NEW TASK/);
-assert.doesNotMatch(rolled.document,/SPLIT TASK/);
-assert.equal(rolled.pending.records.length,0);
-assert.equal((await call('/task/get',{taskId})).summary,'SPLIT TASK');
-assert.equal((await call('/tsp/get',{turnId:a})).records[0].summary,'FIRST RAW');
+// Task membership never hides daily raw TSPs. Missing yesterday diary asks for
+// compression; today's raw list is available even if today's diary exists.
+const initial = await call('/short-memory/get',{format:'json'});
+assert.deepEqual(initial.days.map((d:{date:string})=>d.date),[yesterday,today]);
+assert.deepEqual(initial.days[0].records.map((r:{turnId:string})=>r.turnId),[b]);
+assert.equal(initial.days[0].needsDiary,true);
+assert.equal(initial.days[0].tasks[0].taskId,taskId);
+assert.deepEqual(initial.days[0].tasks[0].timeRange,{start:first.timestamp,end:dayStart(yesterday,config.memoryTimeZone)});
+assert.deepEqual(initial.days[1].records.map((r:{turnId:string})=>r.turnId),[c]);
+assert.equal(initial.days[1].needsDiary,false);
+assert.equal(initial.format,'json');
+assert.equal('document' in initial,false);
+const initialMarkdown=await call('/short-memory/get',{});
+assert.equal(initialMarkdown.format,'markdown');
+assert.equal('records' in initialMarkdown.days[0],false);
+assert.equal('summary' in initialMarkdown.days[0],false);
+assert.doesNotMatch(initialMarkdown.document,/UNKNOWN TIME/);
+assert.match(initialMarkdown.document,/SECOND RAW/);
+assert.match(initialMarkdown.document,/set_diary/);
+await call('/diary/set',{date:yesterday,summary:'YESTERDAY DIARY'});
+await call('/diary/set',{date:today,summary:'TODAY DIARY'});
+const current = await call('/short-memory/get',{format:'json'});
+assert.equal(current.days[0].summary,'YESTERDAY DIARY');
+assert.deepEqual(current.days[0].records,[]);
+assert.equal(current.days[1].kind,'raw');
+assert.equal(current.days[0].tasks[0].taskId,taskId);
+const currentMarkdown=await call('/short-memory/get',{});
+assert.match(currentMarkdown.document,/THIRD RAW/);
+assert.match(currentMarkdown.document,new RegExp(taskId));
+assert.doesNotMatch(currentMarkdown.document,/TODAY DIARY|SECOND RAW/);
+assert.equal((await call('/short-memory/get',{date:today,format:'json'})).days[0].summary,'TODAY DIARY');
+const range = await call('/short-memory/get',{from:before,to:today,format:'json'});
+assert.deepEqual(range.days.map((d:{kind:string})=>d.kind),['raw','diary','diary']);
+const raw = await call('/short-memory/get',{from:before,to:today,raw:true,format:'json'});
+assert.deepEqual(raw.days.flatMap((d:{records:{turnId:string}[]})=>d.records.map(r=>r.turnId)),[a,b,c]);
+await call('/diary/set',{date:yesterday,summary:'REVISED DIARY'});
+assert.equal((await call('/short-memory/get',{date:yesterday,format:'json'})).days[0].summary,'REVISED DIARY');
+await call('/short-memory/get',{from:today,to:yesterday},400);
+await call('/short-memory/get',{date:'2026-02-30'},400);
+await call('/diary/set',{date:yesterday,summary:' '},400);
+assert.equal((await client.post('/short-memory/set',{})).status,404);
+assert.equal((await call('/tsp/get',{turnId:legacyId})).records[0].timestamp,null);
+assert.equal((await call('/tsp/get',{turnId:b})).records[0].summary,'SECOND RAW');
+await call('/task/set',{taskId,summary:'TASK RESULT',summarized:[a],new:[b,legacyId]});
+const related = (await call('/task/list',{})).records[0];
+assert.equal(related.timeRange.start,legacyStored.createdAt);
+assert.equal(related.timeRange.end,dayStart(yesterday,config.memoryTimeZone));
+// More than one raw-text batch, exact day boundary, and explicit backfill.
+const extraIds:string[]=[];
+for(let i=0;i<21;i++) {
+  const timestamp=new Date(Date.parse(dayStart(today,config.memoryTimeZone))-1).toISOString();
+  extraIds.push((await call('/tsp/write',{...first,turn:10+i,timestamp,summary:'BOUNDARY '+i})).turnId);
+}
+const paged=await call('/short-memory/get',{date:yesterday,raw:true,format:'json'});
+assert.deepEqual(paged.days[0].records.map((r:{turnId:string})=>r.turnId),[b,...extraIds]);
+assert.deepEqual((await call('/short-memory/get',{date:today,raw:true,format:'json'})).days[0].records.map((r:{turnId:string})=>r.turnId),[c]);
+assert.equal((await call('/tsp/write',{sessionId:legacy.sessionId,turn:legacy.turn,summary:legacy.summary,timestamp:first.timestamp})).turnId,legacyId);
+const corrected=(await call('/tsp/get',{turnId:legacyId})).records[0];
+assert.equal(corrected.createdAt,legacyStored.createdAt);
+assert.equal(corrected.timestamp,first.timestamp);
+assert.ok(corrected.updatedAt);
+assert.equal((await call('/task/list',{})).records[0].timeRange.start,first.timestamp);
+await call('/tsp/write',{sessionId:legacy.sessionId,turn:legacy.turn,summary:legacy.summary,timestamp:null});
+assert.equal((await call('/task/list',{})).records[0].timeRange.start,legacyStored.createdAt);
+const secondTask = (await call('/task/set',{summary:null,summarized:[],new:[c]})).taskId;
+assert.ok(secondTask);
 const tasks = await call('/task/list',{limit:1});
 assert.ok(tasks.nextAfterTaskId);
 assert.equal((await call('/task/list',{limit:1,afterTaskId:tasks.nextAfterTaskId})).records.length,1);
@@ -112,9 +167,9 @@ assert.equal((await admin.get('/debug')).status,200);
 assert.equal((await admin.get('/tsp?project=Test+A')).status,200);
 assert.equal((await admin.get('/task')).status,200);
 assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).data.records[0].turnId,b);
-assert.deepEqual((await admin.post('/short-memory/get',{view:'index'})).data,await call('/short-memory/get',{view:'index'}));
+assert.deepEqual((await admin.post('/short-memory/get',{date:yesterday,raw:true})).data,await call('/short-memory/get',{date:yesterday,raw:true}));
 assert.deepEqual((await admin.post('/task/get',{taskId,includeTSP:true})).data,await call('/task/get',{taskId,includeTSP:true}));
-const update = {taskId,summary:'MANUALLY EDITED',summarized:[a],new:[]};
+const update = {taskId,summary:'MANUALLY EDITED',summarized:[a,b],new:[]};
 assert.equal((await admin.post('/task/set',update)).status,200);
 assert.equal((await call('/task/get',{taskId})).summary,'MANUALLY EDITED');
 assert.equal((await anonymous.post('/task/set',update)).status,401);
@@ -123,7 +178,12 @@ assert.equal((await createClient(adminOrigin,{Cookie:cookie,Origin:'https://othe
 const beforeEdit = (await call('/tsp/get',{turnId:a})).records[0];
 const tspEdit = {sessionId:beforeEdit.sessionId,turn:beforeEdit.turn,summary:'TSP EDITED IN PANEL'};
 assert.equal((await admin.post('/tsp/write',tspEdit)).data.turnId,a);
-assert.deepEqual((await call('/tsp/get',{turnId:a})).records[0],{...beforeEdit,summary:tspEdit.summary});
+const afterEdit=(await call('/tsp/get',{turnId:a})).records[0];
+assert.deepEqual(afterEdit,{...beforeEdit,summary:tspEdit.summary,updatedAt:afterEdit.updatedAt});
+assert.ok(afterEdit.updatedAt >= beforeEdit.updatedAt);
+assert.equal((await call('/short-memory/get',{date:yesterday,format:'json'})).days[0].tasks[0].taskId,taskId);
 assert.equal((await createClient(adminOrigin).post('/tsp/write',tspEdit)).status,401);
 assert.equal((await client.post('/memory/tsp/list',{})).status,404);
-console.log('PASS: rolling index, live source revisions, task regrouping, cursor and conflict safety, shared private panel operations.');
+assert.equal((await anonymous.post('/diary/set',{date:yesterday,summary:'UNAUTHORIZED'})).status,401);
+console.log('PASS: daily diary replacement, raw/range reads, Task time mapping, shared private panel operations.');
+console.log('Restart verification: node src/check-short.ts --verify-diary '+yesterday+' (current launch token on stdin)');

@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { FormEvent, ReactNode } from 'react';
-import type { GetShortMemory } from '../../short-memory/protocol.ts';
 import { post, useRead } from './api.ts';
 import type { ReadState } from './api.ts';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Empty, Field, FieldGroup, FieldLabel, Input, Select, Skeleton } from './components.tsx';
@@ -110,31 +109,52 @@ export function TaskPage({ onOpen,refresh }: PageProps) {
   </div>;
 }
 
-/** @summary Read the same Short Memory view used by agents and open individual references. */
+/** @summary Read daily memory; date, range and raw mode are URL filters. */
 export function ShortPage({ onOpen,refresh }: PageProps) {
   const [params,setParams] = useSearchParams();
-  const selected = params.get('view');
-  const view: GetShortMemory['view'] = selected === 'time' || selected === 'index' ? selected : 'project';
-  function setView(next: GetShortMemory['view']) {
-    const updated = new URLSearchParams(params);
-    if(next === 'project') updated.delete('view'); else updated.set('view',next);
-    setParams(updated);
-  }
-  const load = useCallback((signal: AbortSignal) => post('/short-memory/get', { view, pendingLimit:20 },signal), [view,refresh]);
+  const date = params.get('date') ?? '', end = params.get('end') ?? '';
+  const view = params.get('view') === 'time' ? 'time' : 'project';
+  const raw = params.get('raw') === 'true';
+  const load = useCallback((signal: AbortSignal) => post('/short-memory/get',
+    { ...(date ? end ? {from:date,to:end} : {date} : {}), view, raw,format:'json' },signal), [date,end,view,raw,refresh]);
   const state = useRead(load);
+  function filter(key:string, value:string) {
+    const next = new URLSearchParams(params);
+    if(value) next.set(key,value); else next.delete(key);
+    if(key==='date' && !value) next.delete('end');
+    setParams(next);
+  }
+  return <ShortPageView date={date} end={end} view={view} raw={raw} state={state} onFilter={filter} onOpen={onOpen}/>;
+}
+
+/** @summary Show daily diary/raw views and stable links to their sources. */
+function ShortPageView({date,end,view,raw,state,onFilter,onOpen}: {
+  date:string;end:string;view:'project'|'time';raw:boolean;
+  state:ReadState<Extract<Awaited<ReturnType<import('../../short-memory/service.ts').ShortMemoryService['get']>>,{format:'json'}>>;
+  onFilter:(key:string,value:string)=>void;onOpen:OpenRecord;
+}) {
   return <div className="stack">
-    <Field className="short-filter"><FieldLabel htmlFor="short-view">显示方式</FieldLabel>
-      <Select id="short-view" value={view} onChange={e => setView(e.target.value as GetShortMemory['view'])}>
-        <option value="project">按项目</option><option value="time">按时间</option><option value="index">原始索引</option>
-      </Select>
-    </Field>
+    <Card><CardContent><FieldGroup className="filter-fields">
+      <Field><FieldLabel htmlFor="short-date">日期（留空：昨天和今天）</FieldLabel>
+        <Input id="short-date" type="date" value={date} onChange={e=>onFilter('date',e.target.value)}/></Field>
+      <Field><FieldLabel htmlFor="short-end">截止日期（可选，包含）</FieldLabel>
+        <Input id="short-end" type="date" min={date||undefined} disabled={!date} value={end} onChange={e=>onFilter('end',e.target.value)}/></Field>
+      <Field><FieldLabel htmlFor="short-view">显示方式</FieldLabel>
+        <Select id="short-view" value={view} onChange={e=>onFilter('view',e.target.value)}><option value="project">按项目</option><option value="time">按时间</option></Select></Field>
+      <Field><FieldLabel htmlFor="short-raw">记忆来源</FieldLabel>
+        <Select id="short-raw" value={raw ? 'true' : ''} onChange={e=>onFilter('raw',e.target.value)}><option value="">日记优先</option><option value="true">原始 TSP</option></Select></Field>
+    </FieldGroup></CardContent></Card>
     <ReadResult state={state}>{data => <>
-      <Card><CardHeader><CardTitle>当前索引</CardTitle><p className="muted">Revision {data.revision} · 已处理至 {data.throughTurnId ?? '尚未整理'}</p></CardHeader>
-        <CardContent><pre>{'document' in data ? data.document : JSON.stringify({ revision: data.revision, throughTurnId: data.throughTurnId, entries: data.entries },null,2)}</pre></CardContent></Card>
-      {data.entries.length > 0 && <Card><CardHeader><CardTitle>展开来源 <Badge>{data.entries.length}</Badge></CardTitle></CardHeader>
-        <CardContent className="reference-list">{data.entries.map(ref => <Button key={ref.type + ref.id} variant="outline" onClick={() => onOpen(ref)}>{ref.type} · {ref.id}</Button>)}</CardContent></Card>}
-      <h2>待整理经历 <Badge>{data.pending.more ? '还有更多' : '当前批次'}</Badge></h2>
-      {data.pending.records.length ? data.pending.records.map(r => <TurnCard key={r.turnId} record={r} onOpen={onOpen} />) : <Empty>当前没有待整理的新增 TSP。</Empty>}
+      <p className="muted">记忆日期时区：{data.timezone}</p>
+      {data.days.map(day=><section key={day.date} className="stack">
+        <h2>{day.date} <Badge>{day.kind==='diary'?'日记':'原始经历'}</Badge></h2>
+        {day.needsDiary && <p className="muted">待生成日记</p>}
+        {day.kind==='diary' ? <Card><CardContent><pre>{day.summary}</pre></CardContent></Card> :
+          day.records.length ? (view==='time' ? day.records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>) :
+            [...day.records.reduce((groups,record)=>{const group=groups.get(record.project)??[];group.push(record);groups.set(record.project,group);return groups;},new Map<string|null,typeof day.records>())].map(([project,records])=><div key={JSON.stringify(project)} className="stack"><h3>{project??'未知项目'}</h3>{records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>)}</div>)) :
+          <Empty>当天没有经历。</Empty>}
+        {day.tasks.map(task=><Button key={task.taskId} variant="outline" onClick={()=>onOpen({type:'task',id:task.taskId})}>Task · {task.taskId}</Button>)}
+      </section>)}
     </>}</ReadResult>
   </div>;
 }

@@ -13,7 +13,8 @@ type Routes = {
   '/task/list': [Partial<ListTasks>, Result<Catalog['listTasks']>];
   '/task/get': [GetTaskSummary, TaskRead];
   '/task/set': [SetTaskSummary, { ok: true; taskId: string }];
-  '/short-memory/get': [GetShortMemory, Result<ShortMemoryService['get']>];
+  '/short-memory/get': [GetShortMemory & {format:'json'}, Extract<Result<ShortMemoryService['get']>,{format:'json'}>];
+  '/diary/set': [{date:string;summary:string}, Result<ShortMemoryService['setDiary']>];
 };
 
 /** @summary Preserve explicit HTTP rejection separately from transport failure. */
