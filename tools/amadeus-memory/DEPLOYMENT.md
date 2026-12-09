@@ -48,7 +48,7 @@ This validates the actual container image, SurrealDB integration, HTTP API and p
 
 ## Prepare
 
-- Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Do not fabricate missing IDs.
+- Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Old files without system times are normalized deterministically using the ID allocation time for createdAt and null for unknown updatedAt; imports retain existing historical overrides and IDs. Do not fabricate missing IDs.
 - Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS. Keep credentials private and restrict Docker host access.
 - Run commands in tools/amadeus-memory. Docker Compose v2 is required. Build first and inspect configuration without printing secrets to shared logs.
 
@@ -165,7 +165,7 @@ The override adds only the explicit LAN IP:3183 mapping; the original loopback m
 
 ### Upgrade existing rolling memory to daily diaries
 
-Export a logical backup first. Rebuild only memory with the same named volume; initializeDatabase creates the new diary table without deleting the old short_memory table. No automatic conversion of a rolling index into a dated diary, no timestamp guessing, and no rewrite of original Task/TSP records. Update Sites to the new contract after the service is available. Set MEMORY_TIME_ZONE explicitly if the default Asia/Shanghai is unsuitable; changing it later changes raw date membership and may require manually revising previously created diaries. Verify date/range and raw reads with real records before writing diaries.
+Export a logical backup first. Rebuild only memory with the same named volume; initializeDatabase creates the new diary table without deleting the old short_memory table. No automatic conversion of a rolling index into a dated diary, no fabricated historical override, and no changes to original Task/TSP content or IDs. Startup backfills missing createdAt from Snowflake allocation time and leaves the previous updatedAt unknown (null). New writes use the backend clock; take the backup before running this migration. Update Sites to the new contract after the service is available. Set MEMORY_TIME_ZONE explicitly if the default Asia/Shanghai is unsuitable; changing it later changes raw date membership and may require manually revising previously created diaries. Verify date/range and raw reads with real records before writing diaries.
 
 ## Acceptance and operation
 

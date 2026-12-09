@@ -5,6 +5,7 @@ import { getShortMemorySchema, diarySchema } from '../src/short-memory/protocol.
 import { taskTimeRange } from '../src/task-summary/time.ts';
 import { renderShortMemory } from '../src/short-memory/render.ts';
 import type { DayMemory } from '../src/short-memory/render.ts';
+import { buildTurn, eventTime, normalizeIdentifiedTurn } from '../src/tsp/time.ts';
 
 test('Calendar days follow the memory zone, not the container UTC clock', () => {
   assert.equal(dayKey(Date.parse('2026-12-08T16:00:00Z'),'Asia/Shanghai'),'2026-12-09');
@@ -21,18 +22,27 @@ test('Default recovery prefers yesterday diary and forces live today; explicit d
     assert.equal(getShortMemorySchema.safeParse(input).success,false);
   assert.equal(diarySchema.safeParse({date:'2026-12-09',summary:' '}).success,false);
 });
-test('Task span follows its known source event times and leaves missing times unknown', () => {
-  assert.deepEqual(taskTimeRange(['2026-12-09T00:00:00.000Z',null,'2026-12-07T00:00:00.000Z']),{start:'2026-12-07T00:00:00.000Z',end:'2026-12-09T00:00:00.000Z',unknownCount:1});
-  assert.deepEqual(taskTimeRange([null]),{start:null,end:null,unknownCount:1});
+test('Task span follows effective source times; revisions do not move the experience', () => {
+  const input={sessionId:'test',turn:1,summary:'created'};
+  const created=buildTurn(input,'4194304',undefined,'2026-12-09T00:00:00.000Z');
+  const imported=buildTurn({...input,timestamp:'2026-12-07T00:00:00.000Z'},'8388608',undefined,'2026-12-09T00:00:00.000Z');
+  const revised=buildTurn({...input,summary:'revised'},imported.turnId,imported,'2026-12-10T00:00:00.000Z');
+  assert.equal(revised.createdAt,imported.createdAt);
+  assert.equal(revised.updatedAt,'2026-12-10T00:00:00.000Z');
+  assert.equal(buildTurn({...input,summary:'revised'},revised.turnId,revised,'2026-12-11T00:00:00.000Z'),revised);
+  assert.deepEqual(taskTimeRange([eventTime(created),eventTime(revised)]),{start:'2026-12-07T00:00:00.000Z',end:'2026-12-09T00:00:00.000Z'});
+  const old=normalizeIdentifiedTurn({...input,turnId:'4194304',source:null,project:null,timestamp:null});
+  assert.equal(old.createdAt,'2020-01-01T00:00:00.001Z');
+  assert.equal(old.updatedAt,null);
+  assert.deepEqual(normalizeIdentifiedTurn(old),old);
 });
 test('Rendering a raw day keeps every TSP even with Task references; diary prose is unchanged', () => {
-  const days:DayMemory[]=[{date:'2026-12-08',kind:'diary',summary:'My diary',records:[],tasks:[{taskId:'00000000-0000-4000-8000-000000000002',timeRange:{start:null,end:null,unknownCount:1}}],needsDiary:false},
-    {date:'2026-12-09',kind:'raw',summary:null,records:[{sessionId:'test',turn:1,turnId:'4194304',summary:'RAW EXPERIENCE',source:'test',project:'Project',timestamp:'2026-12-09T00:00:00.000Z'}],
-      tasks:[{taskId:'00000000-0000-4000-8000-000000000001',timeRange:{start:null,end:null,unknownCount:1}}],needsDiary:true}];
-  const output=renderShortMemory(days,'project',true);
+  const days:DayMemory[]=[{date:'2026-12-08',kind:'diary',summary:'My diary',records:[],tasks:[{taskId:'00000000-0000-4000-8000-000000000002',timeRange:{start:null,end:null}}],needsDiary:false},
+    {date:'2026-12-09',kind:'raw',summary:null,records:[{sessionId:'test',turn:1,turnId:'4194304',summary:'RAW EXPERIENCE',source:'test',project:'Project',timestamp:null,createdAt:'2026-12-09T00:00:00.000Z',updatedAt:'2026-12-09T00:00:00.000Z'}],
+      tasks:[{taskId:'00000000-0000-4000-8000-000000000001',timeRange:{start:null,end:null}}],needsDiary:true}];
+  const output=renderShortMemory(days,'project');
   assert.match(output,/My diary/);
   assert.match(output,/00000000-0000-4000-8000-000000000002/);
-  assert.match(output,/unknownTime:true/);
   assert.match(output,/RAW EXPERIENCE/);
   assert.match(output,/set_diary/);
   assert.match(output,/00000000-0000-4000-8000-000000000001/);
