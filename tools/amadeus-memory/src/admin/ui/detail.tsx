@@ -124,10 +124,12 @@ function TaskContentView({task,turns,sourceId,locked,onSelect,sourcePanel}:{task
         <h3>{field==='new'?'待摘要 TSP':'已摘要 TSP'} <Badge>{ids.length}</Badge></h3>
         {ids.map(id=>{
           const record=turns[id];
+          const expanded=sourceId===id;
+          const action=<IconButton icon={expanded?'collapse':'open'} variant="ghost" label={(expanded?'收起 TSP ':'查看 / 编辑 TSP ')+id} disabled={locked} aria-expanded={expanded} onClick={()=>onSelect(id)}/>;
           return <div className="source-row" key={id}>
-            <div className="reference-row"><span className="record-id">{id}</span><IconButton icon={sourceId===id?'collapse':'open'} variant="ghost" label={(sourceId===id?'收起 TSP ':'查看 / 编辑 TSP ')+id} disabled={locked} aria-expanded={sourceId===id} onClick={()=>onSelect(id)}/></div>
-            {record && sourceId!==id && <TurnCard record={record} preview={false} />}
-            {sourceId===id && <div className="inline-tsp">{sourcePanel}</div>}
+            {record && !expanded ? <TurnCard record={record} preview={false} action={action}/> :
+              <div className="reference-row"><span className="record-id">{id}</span>{action}</div>}
+            {expanded && <div className="inline-tsp">{sourcePanel}</div>}
           </div>;
         })}
       </section>;

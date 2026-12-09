@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { StoredTurn } from '../../tsp/protocol.ts';
 import { eventTime } from '../../tsp/time.ts';
 import type { TaskTimeRange } from '../../task-summary/time.ts';
@@ -13,10 +14,10 @@ export function turnOrigin(record: StoredTurn) {
 }
 
 /** @summary Render one TSP; optional navigation to its full detail. */
-export function TurnCard({ record, onOpen, preview = true }: { record: StoredTurn; onOpen?: OpenRecord; preview?: boolean }) {
+export function TurnCard({ record, onOpen, preview = true, action }: { record: StoredTurn; onOpen?: OpenRecord; preview?: boolean; action?: ReactNode }) {
   return <Card>
     <CardHeader className="record-header"><div className="record-heading"><CardTitle className="record-id">{record.turnId}</CardTitle><CardDescription>{turnOrigin(record)}</CardDescription></div>
-      {onOpen && <IconButton variant="ghost" icon="open" label={'查看 / 编辑 TSP '+record.turnId} onClick={() => onOpen({ type:'tsp',id:record.turnId })}/>}
+      {action ?? (onOpen && <IconButton variant="ghost" icon="open" label={'查看 / 编辑 TSP '+record.turnId} onClick={() => onOpen({ type:'tsp',id:record.turnId })}/>)}
     </CardHeader>
     <CardContent><p className={preview ? 'summary preview' : 'summary'}>{record.summary}</p></CardContent>
   </Card>;
