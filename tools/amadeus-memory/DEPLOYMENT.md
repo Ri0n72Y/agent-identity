@@ -1,6 +1,6 @@
 # SurrealDB migration and Docker deployment (draft)
 
-The production entry point now uses SurrealDB 4.0.2 / SurrealKV. This is a single-node, single application writer deployment, not a HA cluster. The original filesystem services are retained only for legacy tests and rollback/reference, not used by start.ts. No new dependency. The Short Memory extension adds three tools; Task set/get/list are renamed to set_task/get_task/list_tasks and use summarized/new instead of sources; get_task supports fields/includeTSP. New TSP summaries are capped at 16 KiB UTF-8; imports preserve existing text. Publish updated Sites only at cutover. See [SHORT-MEMORY.md](SHORT-MEMORY.md). The HTTP RPC client uses bound JSON values, a 15-second timeout, no redirects or retries. TSP record IDs are original decimal Snowflakes, with an internal padded decimal orderKey; Task UUIDs and references are unchanged. The dedicated DB uses root credentials for schema initialization in this first private deployment; do not share this server with other applications. A scoped runtime account and separated schema bootstrap should precede a shared or multi-tenant deployment.
+The production entry point now uses SurrealDB 4.0.2 / SurrealKV. This is a single-node, single application writer deployment, not a HA cluster. The original filesystem services are retained only for legacy tests and rollback/reference, not used by start.ts. No new dependency. The current nine-tool contract replaces set_short_memory with set_diary and exposes daily Short Memory reads; Task uses summarized/new and derives source time spans. The old singleton index is retained in existing databases but no longer read or written. New TSP summaries are capped at 16 KiB UTF-8; imports preserve existing text. Publish updated Sites only at cutover. See [SHORT-MEMORY.md](SHORT-MEMORY.md). The HTTP RPC client uses bound JSON values, a 15-second timeout, no redirects or retries. TSP record IDs are original decimal Snowflakes, with an internal padded decimal orderKey; Task UUIDs and references are unchanged. The dedicated DB uses root credentials for schema initialization in this first private deployment; do not share this server with other applications. A scoped runtime account and separated schema bootstrap should precede a shared or multi-tenant deployment.
 
 ## Linux host layout
 
@@ -24,7 +24,7 @@ The volume inspection is expected to succeed only after Compose has created it. 
 
 ## Isolated acceptance before production
 
-The real acceptance scripts write records. `check-short.ts --disposable` also changes the singleton Short Memory index and refuses a nonempty database. Run both only against a fresh, disposable Compose project before production import. Ensure no other service is bound to host ports 3182/3183. Use independent credentials and destroy only this explicitly named disposable project after reviewing its logs.
+The real acceptance scripts write records. `check-short.ts --disposable` writes test diaries and refuses nonempty TSP, Task or Diary tables. Run both only against a fresh, disposable Compose project before production import. Ensure no other service is bound to host ports 3182/3183. Use independent credentials and destroy only this explicitly named disposable project after reviewing its logs.
 
 ```sh
 cp compose.env.example .env.acceptance
@@ -94,7 +94,7 @@ docker compose -p amadeus-restore-test --env-file .env.restore-test run --rm --n
 docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --build --wait memory
 ```
 
-Check record counts, original Turn IDs and Task UUIDs, Short Memory revision/cursor and several summaries against the source. Restart the restored stack and read them again. Import failure can leave partial data: do not direct traffic to a failed restore or import blindly over a live database. Keep the original backup. The restore procedure is for logical SurrealDB exports, not legacy JSON (use the earlier offline importer for JSON). An optional physical snapshot requires stopping both writers and the DB and preserving the complete volume and ownership.
+Check record counts, original Turn IDs and Task UUIDs, daily diary contents and several summaries against the source. Restart the restored stack and read them again. Import failure can leave partial data: do not direct traffic to a failed restore or import blindly over a live database. Keep the original backup. The restore procedure is for logical SurrealDB exports, not legacy JSON (use the earlier offline importer for JSON). An optional physical snapshot requires stopping both writers and the DB and preserving the complete volume and ownership.
 
 After manual verification, schedule the same backup command using a host systemd timer (not Node). Example units below use the suggested checkout and HDD mount; adapt paths before installing them in `/etc/systemd/system/`. Run with a host account authorized to use Docker (system services default to root; keep the checkout and script trusted and not writable by untrusted users).
 
@@ -149,12 +149,30 @@ Keep the existing MCP hostname and routing to 127.0.0.1:3182, unchanged bearer k
 
 The application never derives a trusted host from forwarded headers. Origin must match the configured host, and all non-GET/HEAD operations require the exact Origin. Public HTTPS cookies are origin-bound and have the __Host- prefix; loopback cookies are separate and usable over local HTTP. No external authentication UI or frontend change.
 
+### Optional direct LAN Dashboard
+
+Use SSH local forwarding when transport encryption is required. For a trusted private LAN, choose the server's actual RFC1918 IPv4 (reserve it in DHCP if needed):
+
+```sh
+ip -br -4 addr show scope global
+# Edit .env: ADMIN_LAN_IP=<actual-private-IPv4>
+# Keep the existing ADMIN_PUBLIC_ORIGIN, key and database credentials.
+docker compose -p amadeus-memory -f compose.yaml -f compose.lan.yaml config --quiet
+docker compose -p amadeus-memory -f compose.yaml -f compose.lan.yaml up -d --build --no-deps --wait memory
+```
+
+The override adds only the explicit LAN IP:3183 mapping; the original loopback mappings stay available for cloudflared. The LAN authorization URL in private logs uses its own generated token, not the public/loopback token. Read only the latest URLs privately. Use the same two Compose files for future service updates while LAN access is desired. On other LAN machines, open the printed LAN authorization URL directly. Verify unauthenticated LAN GET returns 401, a correct LAN login works, an arbitrary Host is rejected, and public HTTPS and MCP still work. No database or API LAN port is added. LAN HTTP is unencrypted: memory, token and cookie can be intercepted by devices on the network; do not expose via router forwarding or untrusted Wi-Fi. Reserve the IP and use network isolation or SSH for untrusted networks.
+
+### Upgrade existing rolling memory to daily diaries
+
+Export a logical backup first. Rebuild only memory with the same named volume; initializeDatabase creates the new diary table without deleting the old short_memory table. No automatic conversion of a rolling index into a dated diary, no timestamp guessing, and no rewrite of original Task/TSP records. Update Sites to the new contract after the service is available. Set MEMORY_TIME_ZONE explicitly if the default Asia/Shanghai is unsuitable; changing it later changes raw date membership and may require manually revising previously created diaries. Verify date/range and raw reads with real records before writing diaries.
+
 ## Acceptance and operation
 
 Before directing the existing tunnel to the new service:
 - Check imported counts and read several known TSPs by original Turn ID, including oldest/latest, same-session paging and metadata filters. Read the original Task UUID and compare all sources.
 - Restart memory and surreal, verify the same IDs and contents persist; test database unavailable with authenticated health and read/write calls (no false success). Restore service.
-- Verify unauthenticated API requests are rejected. Database port is not published. Host cloudflared can use http://127.0.0.1:3182 for the existing MCP route. The admin listener remains loopback-bound; use SSH forwarding or the explicitly configured, token-protected HTTPS Dashboard route described above.
+- Verify unauthenticated API requests are rejected. Database port is not published. Host cloudflared can use http://127.0.0.1:3182 for the existing MCP route. The admin listener remains loopback-bound by default; use SSH forwarding, the explicit optional LAN binding, or the token-protected public HTTPS route.
 - Run remote acceptance from an authorized client with the same API key. Sites URL remains unchanged if the existing tunnel hostname is retained. Publish the nine-tool contract in sites-prompt.md after validating the new HTTP endpoints.
 - Follow the Linux backups and recovery section; verify restore into a separate instance before enabling the timer or retiring JSON backups. Never use docker compose down -v for routine shutdown.
 - Docker network isolation and host loopback mappings are required. Health failure does not automatically restart a running unhealthy container; use monitoring. The application starts only after DB readiness and fails closed on database errors.
