@@ -32,12 +32,6 @@ jobs:
         with:
           node-version: '26'
       - run: npm install --global pnpm@12.26.0
-      - name: Generate pnpm 12.26 lockfile (one-time)
-        run: |
-          test "$(pnpm --version)" = "12.26.0"
-          pnpm install --lockfile-only --no-frozen-lockfile
-          sha256sum pnpm-lock.yaml
-          sed 's/^/GENERATED_LOCKFILE:/' pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build:admin
