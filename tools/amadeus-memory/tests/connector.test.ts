@@ -362,3 +362,23 @@ test('TSP metadata survives old writes and restart, supports filtered recovery, 
   assert.equal(await reopened.write(backfilled), unknownId);
   assert.deepEqual((await reopened.get({ source: 'chatgpt', project: 'Amadeus' })).records.map(r => r.turnId), [id, unknownId]);
 });
+
+// LAN is intentionally HTTP on a trusted private network. Its launch credential
+// and signed cookie must not grant access at the public or loopback origins.
+test('LAN dashboard accepts only its configured origin and separate launch credential', async () => {
+  const credentials = createAdminCredentials();
+  const lanOrigin = 'http://192.168.1.12:3183';
+  const publicOrigin = 'https://memory.example.com';
+  const admin = await createAdminApp(3183,{...credentials,lanOrigin,publicOrigin});
+  const request = (origin:string,path:string,headers:Record<string,string>={}) =>
+    admin.request(origin+path,{headers:{Host:new URL(origin).host,...headers}});
+  assert.equal((await request(lanOrigin,'/')).status,401);
+  assert.equal((await request(lanOrigin,'/?token='+credentials.token)).status,401);
+  const login = await request(lanOrigin,'/?token='+credentials.lanToken);
+  assert.equal(login.status,303);
+  const Cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+  assert.equal((await request(lanOrigin,'/',{Cookie})).status,200);
+  assert.equal((await request('http://127.0.0.1:3183','/',{Cookie})).status,401);
+  assert.equal((await request(publicOrigin,'/?token='+credentials.lanToken,{'X-Forwarded-Proto':'https'})).status,401);
+  assert.equal((await request('http://192.168.1.13:3183','/?token='+credentials.lanToken)).status,403);
+});

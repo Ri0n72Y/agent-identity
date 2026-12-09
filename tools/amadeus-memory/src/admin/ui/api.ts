@@ -14,6 +14,7 @@ type Routes = {
   '/task/get': [GetTaskSummary, TaskRead];
   '/task/set': [SetTaskSummary, { ok: true; taskId: string }];
   '/short-memory/get': [GetShortMemory, Result<ShortMemoryService['get']>];
+  '/diary/set': [{date:string;summary:string}, Result<ShortMemoryService['setDiary']>];
 };
 
 /** @summary Preserve explicit HTTP rejection separately from transport failure. */

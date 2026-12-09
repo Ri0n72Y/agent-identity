@@ -9,7 +9,7 @@ import { useMemoryStore } from './store.ts';
 import './styles.css';
 
 const pages = {
-  '/': { title:'Short Memory', description:'近期记忆 · 只读索引与待整理经历，按需展开原始记录。' },
+  '/': { title:'Short Memory', description:'近期记忆 · 按日读取日记和原始经历。' },
   '/task': { title:'Task List', description:'任务级劳动摘要 · 查看、编辑与追溯。' },
   '/tsp': { title:'TSP List', description:'原子经历 · 筛选、分页、查看与编辑。' },
   '/debug': { title:'DEBUG Terminal', description:'Local diagnostics · Read-only · Last 500 events on server.' },
