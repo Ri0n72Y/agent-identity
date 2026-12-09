@@ -14,12 +14,17 @@ type Connection = 'connecting' | 'online' | 'offline';
 const clean = (value: unknown) => String(value).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '�');
 const color = (code: string, value: unknown) => '\x1b[' + code + 'm' + clean(value) + '\x1b[0m';
 const localTime = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23',
+  year:'numeric', month:'2-digit', day:'2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23',
 });
 /** @summary Format native Cordis messages only at the presentation boundary. */
 function format(entry:LogEntry) {
   const tone={error:'31',warn:'33',info:'32',debug:'36'}[entry.type];
-  const body=Logger.format({colors:false,export:()=>{}},entry);
+  // The wire cursor and correlation fields remain intact; hide opaque IDs only
+  // in the human-facing terminal projection.
+  const args=entry.args.map(arg=>arg && typeof arg==='object' && !Array.isArray(arg)
+    ? Object.fromEntries(Object.entries(arg).filter(([key])=>!(/^(id|sn)$/i.test(key)||/(Id|ID)$/.test(key))))
+    : arg);
+  const body=Logger.format({colors:false,export:()=>{}},{...entry,args});
   const prefix=[color('90',localTime.format(new Date(entry.ts))),color(tone,entry.type.toUpperCase().padEnd(5)),
     color(tone,entry.name)].join(' ');
   // Preserve diagnostic/code-frame line breaks, but never pass through control escapes.

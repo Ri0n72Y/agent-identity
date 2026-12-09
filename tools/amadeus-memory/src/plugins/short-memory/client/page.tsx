@@ -4,6 +4,7 @@ import { post, useRead } from '../../../admin/ui/api.ts';
 import type { ReadState } from '../../../admin/ui/api.ts';
 import { Badge, IconButton, Card, CardContent, Empty, Field, FieldGroup, FieldLabel, Input, Select } from '../../../admin/ui/components.tsx';
 import { TurnCard } from '../../../admin/ui/records.tsx';
+import { displaySpan } from '../../../admin/ui/time.ts';
 import type { OpenRecord } from '../../../admin/ui/records.tsx';
 import type { SortOrder } from '../../../short-memory/protocol.ts';
 import { readOrder, TimeOrder, ReadResult } from '../../../admin/ui/pages/shared.tsx';
@@ -54,10 +55,10 @@ function ShortPageView({date,end,view,raw,order,state,onFilter,onOpen}: {
         <h2>{day.date} <Badge>{day.kind==='diary'?'日记':'原始经历'}</Badge></h2>
         {day.needsDiary && <p className="muted">待生成日记</p>}
         {day.kind==='diary' ? <Card><CardContent><pre>{day.summary}</pre></CardContent></Card> :
-          records.length ? (view==='time' ? records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>) :
-            [...records.reduce((groups,record)=>{const group=groups.get(record.project)??[];group.push(record);groups.set(record.project,group);return groups;},new Map<string|null,typeof day.records>())].map(([project,records])=><div key={JSON.stringify(project)} className="stack"><h3>{project??'未知项目'}</h3>{records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>)}</div>)) :
+          records.length ? (view==='time' ? records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen} timeZone={data.timezone}/>) :
+            [...records.reduce((groups,record)=>{const group=groups.get(record.project)??[];group.push(record);groups.set(record.project,group);return groups;},new Map<string|null,typeof day.records>())].map(([project,records])=><div key={JSON.stringify(project)} className="stack"><h3>{project??'未知项目'}</h3>{records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen} timeZone={data.timezone}/>)}</div>)) :
           <Empty>当天没有经历。</Empty>}
-        {tasks.length>0 && <div className="related-tasks"><h3>关联 Task</h3>{tasks.map(task=><div className="reference-row" key={task.taskId}><span className="record-id">{task.taskId}</span><IconButton variant="ghost" icon="open" label={'查看 Task '+task.taskId} onClick={()=>onOpen({type:'task',id:task.taskId})}/></div>)}</div>}
+        {tasks.length>0 && <div className="related-tasks"><h3>关联 Task</h3>{tasks.map((task,index)=><div className="reference-row" key={task.taskId}><span>任务 {index+1} · {displaySpan(task.timeRange,data.timezone)}</span><IconButton variant="ghost" icon="open" label={'查看任务 '+(index+1)} onClick={()=>onOpen({type:'task',id:task.taskId})}/></div>)}</div>}
       </section>})}
     </>}</ReadResult>
   </div>;

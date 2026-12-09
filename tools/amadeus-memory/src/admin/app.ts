@@ -41,7 +41,13 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   app.onError((error, c) => {
     if (error instanceof FileError) return c.json({ error: error.message }, error.status);
     if (error instanceof HTTPException) return error.getResponse();
-    diagnostics.debug('admin.request_failed', { reason: 'Management operation failed.' });
+    // Keep diagnostics useful without logging request bodies, credentials or raw exceptions.
+    const path=['/','/short','/task','/tsp','/debug','/client-plugins','/logs',
+      '/memory/tsp/list','/tsp/get','/tsp/write','/task/list','/task/get','/task/set',
+      '/short-memory/get','/diary/set'].includes(c.req.path)?c.req.path:
+      c.req.path.startsWith('/assets/')?'/assets/:name':'<unmatched>';
+    diagnostics.debug('admin.request_failed', { method:c.req.method,path,status:500,
+      reason:error.name==='ZodError'?'Stored data validation failed.':'Management operation failed.' });
     return c.json({ error: 'Management operation failed.' }, 500);
   });
   // Vite owns the HTML and content-hashed assets; Hono reads them on request.

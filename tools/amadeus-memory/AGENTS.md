@@ -32,3 +32,5 @@ Follow [effective-testing](../../.agents/skills/effective-testing/SKILL.md). Tes
 TypeScript uses `skipLibCheck: true` (as in DSH) to avoid checking third-party declaration internals, including tsdown's optional peer declarations. Keep `strict` and all project source/config files in the typecheck; do not install unused optional peers just to satisfy their declaration files.
 
 Node's strip-only TypeScript execution cannot import erased ambient const enums such as Cordis FiberState and LoggerLevel. Run emitted JS for Host, tests and operator CLI. Do not copy numeric constants, alias Cordis to its raw source, or add a runtime transpiler. Resource paths must use packageRoot rather than output-relative assumptions.
+
+- Dashboard presentation uses official lucide-react icons; no hand-drawn action glyphs. Format timestamps at the view boundary (daily records use the supplied memory zone, other views use browser local time with zone). Do not render opaque Task, Turn, Session or log correlation IDs in default UI; retain them in internal keys, filters, explicit JSON copy and structured transport. Never change persisted times or API fields for presentation.

@@ -25,7 +25,6 @@ main { width:100%; max-width:1320px; padding:28px 32px 48px; margin:0 auto; alig
 .stack { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .muted,[data-slot=card-description] { color:var(--muted-foreground); font-size:12px; overflow-wrap:anywhere; }
-.record-id { font:12px ui-monospace,monospace; color:var(--primary); overflow-wrap:anywhere; }
 .summary { white-space:pre-wrap; overflow-wrap:anywhere; }
 .preview { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
 .button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0; text-align:left; border:1px solid transparent; border-radius:var(--radius); cursor:pointer; font-weight:550; overflow-wrap:anywhere; }
@@ -60,7 +59,6 @@ main { width:100%; max-width:1320px; padding:28px 32px 48px; margin:0 auto; alig
 [data-slot=dialog] { width:min(800px,calc(100vw - 24px)); max-height:88dvh; overflow:auto; border:1px solid var(--border); border-radius:var(--radius); color:var(--foreground); background:var(--card); padding:20px; }
 [data-slot=dialog]::backdrop { background:#000a; }
 .dialog-header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
-[data-slot=dialog] > .record-id { margin-bottom:12px; }
 pre { background:var(--sidebar); border:1px solid var(--border); border-radius:var(--radius); padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.65 ui-monospace,monospace; margin:0; max-height:65vh; overflow:auto; }
 .pagination { display:flex; align-items:center; justify-content:center; gap:14px; margin:12px 0; }
 .reference-list { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
@@ -75,7 +73,7 @@ pre { background:var(--sidebar); border:1px solid var(--border); border-radius:v
 [data-connection=offline] [data-slot=badge] { color:var(--destructive); }
 
 .button-icon { width:34px; height:34px; padding:0; flex:none; }
-.button-icon svg { width:20px; height:20px; pointer-events:none; }
+.button-icon svg { width:16px; height:16px; pointer-events:none; }
 [data-slot=dialog] { padding:0; overflow:hidden; }
 [data-slot=dialog]::backdrop { background:rgb(0 0 0 / .68); pointer-events:auto; }
 [data-slot=dialog-header] { margin:0; padding:14px 20px; border-bottom:1px solid var(--border); }
@@ -97,7 +95,7 @@ pre { background:var(--sidebar); border:1px solid var(--border); border-radius:v
 .time-order[data-slot=select] { width:auto; min-width:112px; }
 .filter-actions { flex:0 0 auto; align-self:flex-end; padding-bottom:1px; }
 .reference-row { background:var(--muted); border-radius:var(--radius); padding:2px 4px 2px 10px; }
-.reference-row .record-id { flex:1; min-width:0; }
+.reference-row > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .related-tasks { display:flex; flex-direction:column; gap:5px; }
 .daily-section { gap:9px; }
 .copy-control { display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px; min-width:0; }
