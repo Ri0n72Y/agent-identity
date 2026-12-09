@@ -55,11 +55,12 @@ function TspPanelView({record,draft,pending,error,onEdit,onChange,onTimestamp,on
   return <div className="stack">
     <p className="record-id">{record.turnId}</p>
     <p className="muted">{turnOrigin(record)}</p><p className="muted">Session: {record.sessionId}</p>
+    <p className="muted">创建：{record.createdAt} · 更新：{record.updatedAt??'历史记录，未知'}</p>
     <pre>{record.summary}</pre>
     {draft ? <form className="stack" onSubmit={e=>{e.preventDefault();onSave();}}>
       <Field><FieldLabel htmlFor={inputId}>Summary 草稿（身份保持不变）</FieldLabel>
         <Textarea id={inputId} rows={8} value={draft.summary} disabled={pending || draft.needsRead} onChange={e=>onChange(e.target.value)} /></Field>
-      <Field><FieldLabel htmlFor={inputId+'-time'}>实际事件时间（ISO 8601，带时区）</FieldLabel><Input id={inputId+'-time'} value={draft.timestamp??record.timestamp??''} placeholder="2026-12-09T21:30:00+08:00" disabled={pending||draft.needsRead} onChange={e=>onTimestamp(e.target.value)} /><p className="muted">留空保留原时间。仅在实际时间已知时补录或修正。</p></Field>
+      <Field><FieldLabel htmlFor={inputId+'-time'}>历史时间覆盖（可选，ISO 8601，带时区）</FieldLabel><Input id={inputId+'-time'} value={draft.timestamp??record.timestamp??''} placeholder="2026-12-09T21:30:00+08:00" disabled={pending||draft.needsRead} onChange={e=>onTimestamp(e.target.value)} /><p className="muted">留空保留原时间。仅在实际时间已知时补录或修正。</p></Field>
       {error && <Alert>{error}</Alert>}
       <div className="actions">
         {draft.needsRead && !pending ? <Button onClick={onRead}>重新读取</Button> :
