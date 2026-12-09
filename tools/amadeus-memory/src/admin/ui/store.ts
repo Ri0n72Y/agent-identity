@@ -228,9 +228,11 @@ export const useMemoryStore = create<MemoryState>()(
       if(timestamp && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) || !Number.isFinite(Date.parse(timestamp)))) { set(d=>{d.tspError='请输入带时区的 ISO 8601 事件时间。';}); return; }
       if(!summary.trim()) { set(d => { d.tspError='请输入正文。'; }); return; }
       set(d => { d.pending=true; d.tspError=''; d.tspDrafts[id].needsRead=true; });
+      let writeConfirmed = false;
       try {
         const result=await post('/tsp/write',{sessionId:record.sessionId,turn:record.turn,summary,...(timestamp!==undefined && timestamp!==record.timestamp?{timestamp}:{})});
         if(result.turnId!==id) throw new Error('返回的 Turn ID 不匹配');
+        writeConfirmed = true;
         const saved=(await post('/tsp/get',{turnId:id})).records[0];
         if(!saved || saved.turnId!==id) throw new Error('无法确认保存后的记录');
         set(d => {
@@ -239,9 +241,9 @@ export const useMemoryStore = create<MemoryState>()(
         });
       } catch(error) {
         set(d => {
-          const rejected=rejectedWrite(error);
+          const rejected=!writeConfirmed && rejectedWrite(error);
           d.tspDrafts[id].needsRead=!rejected;
-          d.tspError=(rejected ? '保存被拒绝：' : '保存未确认：')+message(error);
+          d.tspError=(writeConfirmed ? '已保存，重新读取失败：' : rejected ? '保存被拒绝：' : '保存未确认：')+message(error);
         });
       } finally { set(d => { d.pending=false; }); }
     },
