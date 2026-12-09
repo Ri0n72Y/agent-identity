@@ -14,7 +14,7 @@ Use the following English text verbatim as the top-level MCP tool descriptions f
 | `write_tsp` | Leave your future self a brief memory note about this turn, so you can remember the experience after the conversation context is gone. Write in the first person, naturally and concisely, keeping meaningful facts and useful references. |
 | `get_tsp` | Recall an earlier experience by its Turn ID, revisit a conversation, or find experiences by their original context. |
 | `get_prompt` | Recall the agreed way to maintain my Tasks or Short Memory when I need to organize my memories. |
-| `set_task` | Keep related experiences together as a Task, even if there is only one. Add new experiences as they happen and compress them into a shared memory when useful. Save the complete Task using its existing ID when updating it. |
+| `set_task` | Keep related experiences together as a Task, even if there is only one. Add new experiences as they happen and summarize them when useful. Save the complete Task using its existing ID when updating it. |
 | `get_task` | Recall a body of work through its existing summary and experiences not yet compressed. Select the original records when I need to revisit their details. |
 | `list_tasks` | Find the bodies of work I have already recorded and their Task IDs, so I can return to them or continue recording related experiences. |
 | `get_short_memory` | Recover my recent experiences and work, including new memories waiting to be organized. Choose the project, time, or index view according to what I need. |
