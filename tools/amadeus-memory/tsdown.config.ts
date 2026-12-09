@@ -48,7 +48,8 @@ export default defineConfig(Object.entries(pages).map(([key,page])=>({
   minify:true,
   sourcemap:false,
   define:{'process.env.NODE_ENV':JSON.stringify('production')},
-  loader:{'.css':'text'},
+  // Official @tsdown/css handles ?inline as stylesheet text.
+  css:{transformer:'lightningcss',inject:false},
   deps:{
     neverBundle:externals,
     // tsdown normally externalizes production dependencies for libraries.

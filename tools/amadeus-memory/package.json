@@ -45,7 +45,8 @@
     "vite": "^6.4.3",
     "zustand": "5.0.12",
     "@deepseek-ai/cordis": "4.2.0-alpha.3",
-    "tsdown": "0.22.2"
+    "tsdown": "0.22.2",
+    "@tsdown/css": "0.22.2"
   },
   "packageManager": "pnpm@12.26.0"
 }
