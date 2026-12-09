@@ -20,7 +20,7 @@ fi
 # Use the pinned host toolchain; never install dependencies into the live container.
 pnpm typecheck
 # Retain older content-hashed chunks for already-open browser pages.
-# With a running Vite watcher, wait for its successful build before using --backend-only.
+# With running build watchers, wait for successful builds before using --backend-only.
 if ! $backend_only; then
   pnpm build:admin --no-emptyOutDir
 fi

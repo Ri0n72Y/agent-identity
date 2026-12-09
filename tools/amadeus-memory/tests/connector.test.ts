@@ -222,6 +222,10 @@ test('local admin serves real terminal assets and incremental logs without expos
   const build=await buildResponse.json() as import('../src/admin/client-build.ts').ClientBuild;
   assert.ok(html.includes(build.shell));
   assert.ok(build.shellCss.length>0);
+  const importMap=JSON.stringify({imports:build.imports});
+  assert.ok(html.includes('<script type="importmap">'+importMap+'</script>'));
+  assert.match(page.headers.get('Content-Security-Policy')??'',/script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
+  for(const path of Object.values(build.imports)) assert.ok(assets.includes(path));
   for(const path of build.shellCss) {assert.ok(html.includes(path));assert.ok(assets.includes(path));}
   assert.equal(new Set(Object.values(build.pages)).size,4);
   for(const path of Object.values(build.pages)) assert.ok(assets.includes(path));

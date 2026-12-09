@@ -1,12 +1,12 @@
 import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis';
-import { isClientBuild, type ClientBuild, type Page } from '../client-build.ts';
+import { isClientBuild, runtimeEntries, type RuntimeImports, type ClientBuild, type Page } from '../client-build.ts';
 import type {} from './page-plugin.ts';
 
 type Client = { view:Context['amadeusPages']['view']; ensure(path: Page, retry?: boolean): Promise<void> };
 declare module '@deepseek-ai/cordis' {
   interface Context { amadeusClient: Client }
 }
-type Config = { shell: string; shellCss: string[]; debugOnly: boolean };
+type Config = { shell: string; shellCss: string[]; imports: RuntimeImports; debugOnly: boolean };
 type Loaded = { url: string; fiber: Fiber };
 
 /** Browser-native ESM resolves code. Cordis alone owns plugin lifetimes. */
@@ -83,7 +83,8 @@ export const clientLoader = {
         if(abort.signal.aborted) return;
         // Shell entry hash includes its static import closure. Do not mix
         // incompatible React/Cordis/Store generations in the same document.
-        if(next.shell!==config.shell || [...next.shellCss].sort().join('\n')!==config.shellCss.join('\n')) {
+        if(next.shell!==config.shell || [...next.shellCss].sort().join('\n')!==config.shellCss.join('\n') ||
+          Object.keys(runtimeEntries).some(key=>next.imports[key as keyof RuntimeImports]!==config.imports[key as keyof RuntimeImports])) {
           pageView.setState({notice:'应用基础模块已更新。当前界面继续使用原版本；保存草稿后可手动刷新。'});
         } else {
           build=next;

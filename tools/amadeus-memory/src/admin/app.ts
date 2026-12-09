@@ -1,7 +1,8 @@
 import { access, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { assetPath, buildFile, isClientBuild } from './client-build.ts';
+import { assetPath, shellBuildFile, pageBuildFile, pages, isClientShell, isClientBuild, type Page } from './client-build.ts';
 import { Hono } from 'hono';
 import { createAdminAuth } from './auth.ts';
 import type { AdminAuth } from './auth.ts';
@@ -18,6 +19,8 @@ import type { TaskSummaryService } from '../task-summary/service.ts';
 import type { ShortMemoryService } from '../short-memory/service.ts';
 import type { Catalog } from '../database/catalog.ts';
 
+const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
 type MemoryPanel = { tsp: TspService; tasks: TaskSummaryService; short: ShortMemoryService; catalog: Catalog };
 
 // The admin app has its own listener, never mounted in the MCP API app.
@@ -28,7 +31,7 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
     c.header('Referrer-Policy', 'no-referrer');
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Cross-Origin-Resource-Policy', 'same-origin');
-    c.header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    c.header('Content-Security-Policy', csp);
     await next();
   });
 
@@ -46,18 +49,35 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   const index = new URL('index.html', dist);
   await access(index);
   await access(new URL('assets/', dist));
-  const buildUrl = new URL(buildFile, dist);
-  const readBuild = async () => {
-    const value: unknown = JSON.parse(await readFile(buildUrl,'utf8'));
-    if (!isClientBuild(value)) throw new Error('Invalid completed client build.');
-    return value;
+  const readJson=async(file:string):Promise<unknown>=>JSON.parse(await readFile(new URL(file,dist),'utf8'));
+  const readShell=async()=>{
+    const shell=await readJson(shellBuildFile);
+    if(!isClientShell(shell)) throw new Error('Invalid completed shell.');
+    return shell;
+  };
+  const readBuild=async()=>{
+    const shell=await readShell();
+    const entries=await Promise.all(Object.keys(pages).map(async key=>[key,await readJson(pageBuildFile(key as Page))] as const));
+    const build={...shell,pages:Object.fromEntries(entries)};
+    if(!isClientBuild(build)) throw new Error('Invalid completed client build.');
+    return build;
   };
   await readBuild();
   app.get('/client-plugins', async c => c.json(await readBuild()));
   for (const route of memory ? ['/', '/short', '/tsp', '/task', '/debug'] : ['/', '/debug']) {
     app.get(route, async c => {
-      const html = await readFile(index, 'utf8');
-      return c.html(memory ? html : html.replace('<body>', '<body data-debug-only="true">'));
+      const [html,shell]=await Promise.all([readFile(index,'utf8'),readShell()]);
+      // Do not serve a document with the wrong shared module identities.
+      if(!html.includes('src="'+shell.shell+'"') ||
+        shell.shellCss.some(path=>!html.includes('href="'+path+'"'))) {
+        return c.text('Shell build in progress; refresh after completion.',503);
+      }
+      const map=JSON.stringify({imports:shell.imports});
+      // Authorize exactly this import map, not arbitrary inline scripts.
+      const hash=createHash('sha256').update(map).digest('base64');
+      c.header('Content-Security-Policy',csp.replace("script-src 'self'","script-src 'self' 'sha256-"+hash+"'"));
+      const page=html.replace('<head>','<head>\n<script type="importmap">'+map+'</script>');
+      return c.html(memory ? page : page.replace('<body>', '<body data-debug-only="true">'));
     });
   }
   app.get('/assets/:name', async (c, next) => {

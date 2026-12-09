@@ -3,7 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 're
 import type { ReactNode } from 'react';
 import { Context } from '@deepseek-ai/cordis';
 import { useStore } from 'zustand';
-import { pages, type Page } from '../client-build.ts';
+import { pages, type Page, type RuntimeImports } from '../client-build.ts';
 import { pageRegistry } from './page-plugin.ts';
 import { clientLoader } from './client-loader.ts';
 import { PageOutlet } from './page-outlet.tsx';
@@ -72,7 +72,10 @@ async function boot() {
   const ctx=new Context();
   await ctx.plugin(pageRegistry);
   const shellCss=[...new Set([...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')].map(link=>new URL(link.href).pathname))].sort();
-  await ctx.plugin(clientLoader,{shell:new URL(script.src).pathname,shellCss,debugOnly});
+  const map=document.querySelector<HTMLScriptElement>('script[type="importmap"]');
+  if(!map?.textContent) throw new Error('Missing shared runtime import map.');
+  const {imports}=JSON.parse(map.textContent) as {imports:RuntimeImports};
+  await ctx.plugin(clientLoader,{shell:new URL(script.src).pathname,shellCss,imports,debugOnly});
   const client=ctx.get('amadeusClient');
   if(!client) throw new Error('Client loader not active.');
   renderer.render(<BrowserRouter><MemoryApp debugOnly={debugOnly} client={client}/></BrowserRouter>);
