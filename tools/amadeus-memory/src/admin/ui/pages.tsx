@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { FormEvent, ReactNode } from 'react';
 import { post, useRead } from './api.ts';
 import type { ReadState } from './api.ts';
@@ -9,9 +9,9 @@ import type { OpenRecord } from './records.tsx';
 
 type PageProps = { onOpen: OpenRecord; refresh: number };
 type Cursor = string | null;
-type Criteria = { project: string; source: string; sessionId: string; from: string; to: string };
-const emptyCriteria: Criteria = { project: '', source: '', sessionId: '', from: '', to: '' };
-const filterLabels: [keyof Criteria, string][] = [['project','项目'],['source','来源'],['sessionId','Session ID'],['from','起始日期（UTC）'],['to','截止日期（UTC，不含）']];
+type Criteria = { project: string; source: string; sessionId: string; from: string; to: string; unknownTime: string };
+const emptyCriteria: Criteria = { project: '', source: '', sessionId: '', from: '', to: '', unknownTime: '' };
+const filterLabels: [keyof Criteria, string][] = [['project','项目'],['source','来源'],['sessionId','Session ID'],['from','起始日期（UTC）'],['to','截止日期（UTC，不含）'],['unknownTime','事件时间']];
 
 /** @summary Shared cursor stack for the two paginated record lists. */
 function usePagination() {
@@ -51,15 +51,16 @@ function TspResults({ onOpen, refresh, criteria, onApply }: PageProps & { criter
   const [draft,setDraft] = useState(criteria);
   const [error,setError] = useState('');
   const paging = usePagination();
-  const {project,source,sessionId,from,to} = criteria;
+  const {project,source,sessionId,from,to,unknownTime} = criteria;
   const load = useCallback((signal: AbortSignal) => post('/memory/tsp/list', {
     ...Object.fromEntries(Object.entries({project,source,sessionId,from,to}).filter(([,v]) => v).map(([k,v]) => [k,k === 'from' || k === 'to' ? v + 'T00:00:00Z' : v])),
-    limit:10, ...(paging.cursor ? { beforeTurnId:paging.cursor } : {}),
-  },signal), [project,source,sessionId,from,to,paging.cursor,refresh]);
+    ...(unknownTime==='true' ? {unknownTime:true as const} : {}), limit:10, ...(paging.cursor ? { beforeTurnId:paging.cursor } : {}),
+  },signal), [project,source,sessionId,from,to,unknownTime,paging.cursor,refresh]);
   const state = useRead(load);
   function apply(event: FormEvent) {
     event.preventDefault();
     const cleaned = Object.fromEntries(Object.entries(draft).map(([k,v]) => [k,v.trim()])) as Criteria;
+    if(cleaned.unknownTime==='true' && (cleaned.from || cleaned.to)) { setError('未知事件时间不能与日期范围一起查询。'); return; }
     if(cleaned.from && cleaned.to && cleaned.from >= cleaned.to) { setError('起始日期必须早于截止日期。'); return; }
     setError(''); paging.reset(); setDraft(cleaned); onApply(cleaned);
   }
@@ -84,8 +85,8 @@ function TspPageView({ draft,error,onChange,onApply,onClear,children }: TspPageV
       <FieldGroup className="filter-fields">
         {filterLabels.map(([key,label]) => <Field key={key} data-invalid={Boolean(error) && (key === 'from' || key === 'to')}>
           <FieldLabel htmlFor={'filter-' + key}>{label}</FieldLabel>
-          <Input id={'filter-' + key} type={key === 'from' || key === 'to' ? 'date' : 'text'} value={draft[key]}
-            aria-invalid={Boolean(error) && (key === 'from' || key === 'to')} onChange={e => onChange(key,e.target.value)} />
+          {key==='unknownTime' ? <Select id={'filter-' + key} value={draft[key]} onChange={e=>onChange(key,e.target.value)}><option value="">全部</option><option value="true">仅未知时间</option></Select> : <Input id={'filter-' + key} type={key === 'from' || key === 'to' ? 'date' : 'text'} value={draft[key]}
+            aria-invalid={Boolean(error) && (key === 'from' || key === 'to')} onChange={e => onChange(key,e.target.value)} />}
         </Field>)}
         <div className="actions"><Button type="submit">筛选</Button><Button variant="outline" onClick={onClear}>清除</Button></div>
       </FieldGroup>
@@ -116,7 +117,7 @@ export function ShortPage({ onOpen,refresh }: PageProps) {
   const view = params.get('view') === 'time' ? 'time' : 'project';
   const raw = params.get('raw') === 'true';
   const load = useCallback((signal: AbortSignal) => post('/short-memory/get',
-    { ...(date ? end ? {from:date,to:end} : {date} : {}), view, raw },signal), [date,end,view,raw,refresh]);
+    { ...(date ? end ? {from:date,to:end} : {date} : {}), view, raw,format:'json' },signal), [date,end,view,raw,refresh]);
   const state = useRead(load);
   function filter(key:string, value:string) {
     const next = new URLSearchParams(params);
@@ -130,7 +131,7 @@ export function ShortPage({ onOpen,refresh }: PageProps) {
 /** @summary Show daily diary/raw views and stable links to their sources. */
 function ShortPageView({date,end,view,raw,state,onFilter,onOpen}: {
   date:string;end:string;view:'project'|'time';raw:boolean;
-  state:ReadState<Awaited<ReturnType<import('../../short-memory/service.ts').ShortMemoryService['get']>>>;
+  state:ReadState<Extract<Awaited<ReturnType<import('../../short-memory/service.ts').ShortMemoryService['get']>>,{format:'json'}>>;
   onFilter:(key:string,value:string)=>void;onOpen:OpenRecord;
 }) {
   return <div className="stack">
@@ -146,11 +147,14 @@ function ShortPageView({date,end,view,raw,state,onFilter,onOpen}: {
     </FieldGroup></CardContent></Card>
     <ReadResult state={state}>{data => <>
       <p className="muted">记忆日期时区：{data.timezone}</p>
-      <Card><CardHeader><CardTitle>Short Memory</CardTitle></CardHeader><CardContent><pre>{data.document}</pre></CardContent></Card>
+      {data.hasUndated && <Alert>仍有历史 TSP 的事件时间未知。<Link to="/tsp?unknownTime=true">查看并按已知事实修正</Link>。</Alert>}
       {data.days.map(day=><section key={day.date} className="stack">
         <h2>{day.date} <Badge>{day.kind==='diary'?'日记':'原始经历'}</Badge></h2>
         {day.needsDiary && <p className="muted">待生成日记</p>}
-        {day.records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>)}
+        {day.kind==='diary' ? <Card><CardContent><pre>{day.summary}</pre></CardContent></Card> :
+          day.records.length ? (view==='time' ? day.records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>) :
+            [...day.records.reduce((groups,record)=>{const group=groups.get(record.project)??[];group.push(record);groups.set(record.project,group);return groups;},new Map<string|null,typeof day.records>())].map(([project,records])=><div key={JSON.stringify(project)} className="stack"><h3>{project??'未知项目'}</h3>{records.map(record=><TurnCard key={record.turnId} record={record} onOpen={onOpen}/>)}</div>)) :
+          <Empty>当天没有已知时间的经历。</Empty>}
         {day.tasks.map(task=><Button key={task.taskId} variant="outline" onClick={()=>onOpen({type:'task',id:task.taskId})}>Task · {task.taskId}</Button>)}
       </section>)}
     </>}</ReadResult>

@@ -17,25 +17,25 @@ export function renderShortMemory(days: DayMemory[], view: 'project' | 'time', h
     if (day.kind === 'diary') {
       quote(day.summary!);
     } else {
-    if (day.needsDiary) lines.push('Daily diary not yet written. Compress these experiences into a diary for this date and save with set_diary.', '');
-    if (!day.records.length) lines.push('No dated experiences.', '');
-    const append = (record: StoredTurn) => {
-      lines.push('- ' + record.timestamp + ' · tsp ' + record.turnId +
-        (view === 'time' ? ' · ' + JSON.stringify(record.project ?? 'Unknown project') : ''));
-      quote(record.summary);
-    };
-    if (view === 'time') day.records.forEach(append);
-    else {
-      const groups = new Map<string | null, StoredTurn[]>();
-      for (const record of day.records) {
-        const group = groups.get(record.project) ?? [];
-        group.push(record); groups.set(record.project, group);
+      if (day.needsDiary) lines.push('Daily diary not yet written. Compress these experiences into a diary for this date and save with set_diary.', '');
+      if (!day.records.length) lines.push('No dated experiences.', '');
+      const append = (record: StoredTurn) => {
+        lines.push('- ' + record.timestamp + ' · tsp ' + record.turnId +
+          (view === 'time' ? ' · ' + JSON.stringify(record.project ?? 'Unknown project') : ''));
+        quote(record.summary);
+      };
+      if (view === 'time') day.records.forEach(append);
+      else {
+        const groups = new Map<string | null, StoredTurn[]>();
+        for (const record of day.records) {
+          const group = groups.get(record.project) ?? [];
+          group.push(record); groups.set(record.project, group);
+        }
+        for (const [project, records] of groups) {
+          lines.push('### ' + JSON.stringify(project ?? 'Unknown project').replace(/[\\`*_{}\[\]<>#|]/g, '\\$&'), '');
+          records.forEach(append);
+        }
       }
-      for (const [project, records] of groups) {
-        lines.push('### ' + JSON.stringify(project ?? 'Unknown project').replace(/[\\`*_{}\[\]<>#|]/g, '\\$&'), '');
-        records.forEach(append);
-      }
-    }
     }
     if (day.tasks.length) {
       lines.push('Related Tasks (read by ID):');

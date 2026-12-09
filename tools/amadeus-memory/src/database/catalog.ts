@@ -73,11 +73,13 @@ export function createCatalog(db: Database) {
     const origins: {turnId:string;timestamp:string}[] = [];
     let bytes = 0, cursor: string | undefined;
     while (true) {
-      const rows = await db.rows('SELECT turnId, timestamp FROM tsp WHERE timestamp != NULL AND timestamp != NONE AND timestamp >= $from AND timestamp < $to' +
+      const rows = await db.rows('SELECT turnId, timestamp, orderKey FROM tsp WHERE timestamp != NULL AND timestamp != NONE AND timestamp >= $from AND timestamp < $to' +
         (cursor ? ' AND orderKey > $cursorAfter' : '') + ' ORDER BY orderKey ASC LIMIT 1000;',
         { from, to, ...(cursor ? { cursorAfter: cursor } : {}) });
       for (const row of rows) {
-        const origin = originSchema.parse(row);
+        const {orderKey: key,...fields}=row as {orderKey:string;turnId:string;timestamp:string};
+        const origin = originSchema.parse(fields);
+        if(key!==orderKey(origin.turnId)) throw new Error('Invalid persisted Turn ordering.');
         if (origin.timestamp === null) throw new Error('Unexpected undated source in dated range.');
         bytes += Buffer.byteLength(JSON.stringify(origin));
         if (bytes > maxBytes) throw new FileError(413, 'Date-range source index exceeds 4 MiB; read fewer days.');
