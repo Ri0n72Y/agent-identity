@@ -1,10 +1,9 @@
 import type { Context } from 'cordis';
-import type {} from '../runtime/contracts.ts';
-import { createDiagnostics } from '../debug.ts';
+import { configureLogger } from '../debug.ts';
 
 export const name='amadeus-diagnostics';
 
-/** @summary Own the shared diagnostics stream independently of route lifetimes. */
+/** @summary Configure Cordis' own logger and stdout exporter. */
 export function apply(ctx:Context) {
-  ctx.provide('amadeusDiagnostics',createDiagnostics());
+  configureLogger(ctx);
 }

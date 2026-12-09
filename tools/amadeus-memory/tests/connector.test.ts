@@ -209,11 +209,13 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal((await local('/logs', { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
   assert.equal((await local('/logs?after=NaN')).status, 400);
   const first = await (await local('/logs')).json();
-  const cursor = first.entries.at(-1)?.sequence ?? 0;
+  const cursor = first.entries.at(-1)?.sn ?? 0;
   debug('admin.acceptance', { status: 200 });
   const result = await (await local('/logs?instance=' + first.instance + '&after=' + cursor)).json();
   assert.equal(result.reset, false);
-  assert.deepEqual(result.entries.map((entry: { event: string }) => entry.event), ['admin.acceptance']);
+  assert.deepEqual(result.entries.map((entry: { args: unknown[] }) => entry.args[0]), ['admin.acceptance']);
+  assert.equal(result.entries[0].type,'debug');
+  assert.deepEqual(result.entries[0].args[1],{status:200});
   assert.equal((await post('/logs', {})).status, 404);
   assert.equal((await local('/tsp/get')).status, 404);
   assert.equal((await local('/dist/runtime/connector.env')).status, 404);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { Logger } from 'cordis';
 import type { getDebugLogs } from '../../debug.ts';
 import { Badge, IconButton, Card, CardContent, CardHeader, CardTitle } from './components.tsx';
 import '@xterm/xterm/css/xterm.css';
@@ -16,28 +17,13 @@ const color = (code: string, value: unknown) => '\x1b[' + code + 'm' + clean(val
 const localTime = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23',
 });
-/** @summary Format server logs as sanitized terminal text. */
-function format(entry: LogEntry) {
-  const { requestId, method, path, status, durationMs, ...rest } = entry.fields;
-  const failed = (typeof status === 'number' && status >= 400) ||
-    entry.event === 'http.error' || entry.event.endsWith('.invalid') || entry.event.endsWith('_failed');
-  const tone = failed ? '31' : entry.event.endsWith('.complete') || entry.event === 'http.response' ? '32' : '36';
-  const parts = [
-    color('90', localTime.format(new Date(entry.timestamp))),
-    color('90', 'DEBUG'),
-    color(tone, entry.event.padEnd(23)),
-  ];
-  if (requestId) parts.push(color('90', '[' + String(requestId).slice(0, 8) + ']'));
-  if (method) parts.push(clean(method));
-  if (path) parts.push(clean(path));
-  if (status !== undefined) parts.push(color(typeof status === 'number' && status >= 400 ? '31' : '32', status));
-  if (durationMs !== undefined) parts.push(clean(durationMs) + 'ms');
-  for (const [key, value] of Object.entries(rest)) {
-    if (value !== undefined) parts.push(clean(key) + '=' + clean(value));
-  }
-  return parts.join(' ');
+/** @summary Format native Cordis messages only at the presentation boundary. */
+function format(entry:LogEntry) {
+  const tone={error:'31',warn:'33',info:'32',debug:'36'}[entry.type];
+  const body=Logger.format({colors:false,export:()=>{}},entry);
+  return [color('90',localTime.format(new Date(entry.ts))),color(tone,entry.type.toUpperCase().padEnd(5)),
+    color(tone,entry.name),clean(body)].join(' ');
 }
-
 
 /** @summary Own xterm, resize observation and incremental log polling for this route's lifetime. */
 export function DebugTerminal() {
@@ -79,7 +65,7 @@ export function DebugTerminal() {
         if(data.entries.length) {
           await new Promise<void>(resolve => term.write(data.entries.map(format).join('\r\n')+'\r\n',resolve));
           if(controller.signal.aborted) return;
-          after = data.entries.at(-1)!.sequence;
+          after = data.entries.at(-1)!.sn;
         }
         setConnection('online');
       } catch {
@@ -104,10 +90,10 @@ export function DebugTerminal() {
 function DebugTerminalView({ container, connection, onClear }: { container: RefObject<HTMLDivElement|null>; connection: Connection; onClear: () => void }) {
   const label = connection === 'online' ? 'Connected' : connection === 'offline' ? 'Disconnected · retrying' : 'Connecting';
   return <Card className="debug-card">
-    <CardHeader className="debug-header"><div><CardTitle>DEBUG TERMINAL</CardTitle><p className="muted">Local only · No shell access</p></div>
+    <CardHeader className="debug-header"><div><CardTitle>DEBUG TERMINAL</CardTitle><p className="muted">Cordis logger · No shell access</p></div>
       <div className="actions"><span role="status" data-connection={connection}><Badge>{label}</Badge></span><IconButton icon="clear" label="清空当前终端显示" onClick={onClear}/></div>
     </CardHeader>
     <CardContent className="debug-content"><div ref={container} className="debug-terminal" aria-label="Read-only debug terminal" /></CardContent>
-    <p className="muted">Logs are retained in memory until restart. Clearing affects only the current browser view.</p>
+    <p className="muted">Recent logs are retained in Cordis' bounded buffer. Clearing affects only the current browser view.</p>
   </Card>;
 }
