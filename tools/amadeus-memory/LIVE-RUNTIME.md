@@ -32,7 +32,7 @@ References: [Alpha Loader source](https://github.com/deepseek-ai/deepseek-harnes
 
 ## First installation / immutable release
 
-Use Node 26 and pnpm 12.26.0. The owner generates and commits the lockfile locally; never hand-edit it. Normal Docker builds include Host, browser Shell, plugin artifacts, prompts, and the thin launcher. No --expose-internals is needed. On the server prepare output before the first live startup:
+Use Node 26 and pnpm 12.26.0. The owner generates and commits the lockfile locally; never hand-edit it. Normal Docker builds include Host, browser Shell, plugin artifacts, prompts, and the compiled thin launcher. Like DSH's Host compilation, pnpm build:host first runs tsc using tsconfig.node.json to emit dist/node, inlining Cordis's ambient const enums (FiberState, LoggerLevel). tsdown consumes the emitted JS. Tests, startup, migration and acceptance CLI run emitted JavaScript; do not execute raw TypeScript importing those enums with Node's type stripper. Use packageRoot for resource paths that must work from both source and emitted code. No --expose-internals is needed. On the server prepare output before the first live startup:
 
 ```sh
 pnpm install --frozen-lockfile

@@ -7,17 +7,18 @@
     "pnpm": ">=12"
   },
   "scripts": {
-    "init": "node src/init.ts",
-    "start": "node src/start.ts",
-    "check": "node src/check.ts",
+    "init": "node dist/node/src/init.js",
+    "start": "node dist/node/src/start.js",
+    "check": "node dist/node/src/check.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/connector.test.ts tests/short-memory.test.ts tests/live-runtime.test.ts",
-    "migrate": "node src/database/migrate.ts",
-    "check:short": "node src/check-short.ts --disposable",
+    "test": "node --test dist/node/tests/connector.test.js dist/node/tests/short-memory.test.js dist/node/tests/live-runtime.test.js",
+    "migrate": "node dist/node/src/database/migrate.js",
+    "check:short": "node dist/node/src/check-short.js --disposable",
     "build:admin": "bash ops/build-admin.sh",
     "watch:admin": "tsdown --watch --config-loader native",
     "watch:shell": "vite build --watch --no-emptyOutDir",
-    "build:host": "tsdown --config-loader native --config tsdown.host.config.ts"
+    "build:host": "pnpm build:node && tsdown --config-loader native --config tsdown.host.config.ts",
+    "build:node": "tsc -p tsconfig.node.json"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

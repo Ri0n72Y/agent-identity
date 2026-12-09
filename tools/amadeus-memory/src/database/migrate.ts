@@ -32,7 +32,7 @@ function failureReason(error: unknown): string {
   if (error instanceof FileError) return 'Memory validation rejected the record (HTTP '+error.status+').';
   if (error instanceof Error) {
     const safe = [
-      'Usage: node src/database/migrate.ts PATH_TO_FS_ROOT',
+      'Usage: pnpm migrate PATH_TO_FS_ROOT',
       'Expected a real directory.', 'Invalid legacy memory file.', 'Invalid import root.',
       'Unexpected Session directory.', 'Invalid Session encoding.', 'Unexpected TSP file.',
       'Duplicate or mismatched source identity.', 'Unexpected Task Summary file.',
@@ -54,7 +54,7 @@ async function run() {
   const tasks: TaskSummary[] = [];
   try {
     const args = process.argv.slice(2);
-    if (args.length !== 1) throw new Error('Usage: node src/database/migrate.ts PATH_TO_FS_ROOT');
+    if (args.length !== 1) throw new Error('Usage: pnpm migrate PATH_TO_FS_ROOT');
     const root = resolve(args[0]);
     stage = 'preflight';
     const ids = new Set<string>();

@@ -27,7 +27,11 @@ const completedHost:TsdownPlugin={
 
 export default defineConfig({
   name:'host',
-  entry:{standalone:'src/runtime/standalone.ts',...hostEntries},
+  // tsc resolves ambient const enums against Cordis's published declarations.
+  // A strip-only transform cannot resolve these compile-time constants.
+  entry:Object.fromEntries(Object.entries({
+    standalone:'src/runtime/standalone.ts',...hostEntries,
+  }).map(([id,path])=>[id,'dist/node/'+path.replace(/\.ts$/,'.js')])),
   outDir,
   platform:'node',
   format:'esm',

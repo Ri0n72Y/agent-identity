@@ -2,6 +2,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { packageRoot } from '../src/runtime/paths.ts';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -191,7 +192,7 @@ test('local admin serves real terminal assets and incremental logs without expos
   const unauthorized = await request('/');
   assert.equal(unauthorized.status, 401);
   assert.equal(await unauthorized.text(), 'Unauthorized');
-  const assets = (await readdir(new URL('../dist/admin/assets/', import.meta.url))).map(name => '/assets/' + name);
+  const assets = (await readdir(new URL('dist/admin/assets/', packageRoot))).map(name => '/assets/' + name);
   assert.ok(assets.some(path => path.endsWith('.js')));
   assert.ok(assets.some(path => path.endsWith('.css')));
   const denied = await request(assets.find(path => path.endsWith('.js'))!);
@@ -392,7 +393,7 @@ test('The standard Task Summary prompt is available only through its fixed authe
   const { post, call } = await fixture(t);
   const result = await call('/prompt/get', { name: 'task_summary' });
   assert.equal(result.name, 'task_summary');
-  assert.equal(result.prompt, await readFile(new URL('../prompts/task_summary.md', import.meta.url), 'utf8'));
+  assert.equal(result.prompt, await readFile(new URL('prompts/task_summary.md', packageRoot), 'utf8'));
   assert.ok(result.prompt.trim());
   assert.equal((await post('/prompt/get', { name: '../dist/runtime/connector.env' })).status, 400);
   assert.equal((await post('/prompt/get', { name: 'task_summary' }, false)).status, 401);

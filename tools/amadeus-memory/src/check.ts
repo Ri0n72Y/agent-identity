@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { readRuntimeConfig, secret } from './config.ts';
 import { createClient } from './client.ts';
+import { packageRoot } from './runtime/paths.ts';
 
 function remoteOrigin(args: string[]): string | undefined {
   if (!args.length) return;
@@ -69,7 +70,7 @@ async function check(remote?: string) {
   const prompt = await call('/prompt/get', { name: 'task_summary' });
   assert.deepEqual(prompt, {
     name: 'task_summary',
-    prompt: await readFile(new URL('../prompts/task_summary.md', import.meta.url), 'utf8'),
+    prompt: await readFile(new URL('prompts/task_summary.md', packageRoot), 'utf8'),
   });
   denied((await createClient(origin, cloudflare).post('/prompt/get', { name: 'task_summary' })).status);
   console.log('PASS: standard Task Summary prompt');

@@ -36,8 +36,8 @@ docker compose -p amadeus-acceptance --env-file .env.acceptance up -d --build --
 docker compose -p amadeus-acceptance --env-file .env.acceptance logs --no-log-prefix memory |
   sed -n 's|^Dashboard authorization: http://127.0.0.1:3183/?token=||p' |
   tail -n 1 |
-  docker compose -p amadeus-acceptance --env-file .env.acceptance exec -T memory node src/check-short.ts --disposable
-docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory node src/check.ts
+  docker compose -p amadeus-acceptance --env-file .env.acceptance exec -T memory pnpm check:short
+docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory pnpm check
 docker compose -p amadeus-acceptance --env-file .env.acceptance ps
 docker compose -p amadeus-acceptance --env-file .env.acceptance logs --tail=50 memory surreal | sed '/Dashboard authorization:/d'
 # Only after confirming this is the disposable acceptance project:
@@ -65,7 +65,7 @@ Set the absolute host path to the backup's FS_ROOT. Bind it read-only. The migra
 
 ```sh
 docker compose -p amadeus-memory stop memory
-docker compose -p amadeus-memory run --rm --no-deps -v "/absolute/path/to/backup:/legacy:ro" memory node src/database/migrate.ts /legacy
+docker compose -p amadeus-memory run --rm --no-deps -v "/absolute/path/to/backup:/legacy:ro" memory pnpm migrate /legacy
 docker compose -p amadeus-memory up -d --wait memory
 docker compose -p amadeus-memory ps
 docker compose -p amadeus-memory logs --tail=50 memory | sed '/Dashboard authorization:/d'

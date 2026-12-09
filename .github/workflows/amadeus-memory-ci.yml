@@ -9,6 +9,7 @@ on:
       - 'tools/amadeus-memory/pnpm-lock.yaml'
       - 'tools/amadeus-memory/pnpm-workspace.yaml'
       - 'tools/amadeus-memory/tsconfig.json'
+      - 'tools/amadeus-memory/tsconfig.node.json'
       - 'tools/amadeus-memory/vite.config.ts'
       - 'tools/amadeus-memory/tsdown*.config.ts'
       - 'tools/amadeus-memory/compose.live.yaml'
