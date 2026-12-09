@@ -45,7 +45,7 @@ This validates the actual container image, SurrealDB integration, HTTP API and p
 ## Prepare
 
 - Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Do not fabricate missing IDs.
-- Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS and ADMIN_PASSWORD (at least 16 characters; management username admin). Keep credentials private and restrict Docker host access.
+- Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS and ADMIN_TOKEN (generate the latter with `openssl rand -hex 32`). Keep credentials private and restrict Docker host access.
 - Run commands in tools/amadeus-memory. Docker Compose v2 is required. Build first and inspect configuration without printing secrets to shared logs.
 
 ```sh
@@ -83,7 +83,7 @@ Use the actual HDD mountpoint, not a subdirectory of an unmounted disk. The scri
 Before enabling scheduling, manually export and restore into a separate, freshly created Compose project with independent credentials/volume and no tunnel. Stop the production or test stack first if it owns the fixed host ports. Start only the restore project's database, initialize its namespace/database, then import the trusted export through a temporary CLI container before starting the application. The temporary CLI runs as root solely to read the private host file; the database server remains unprivileged. The file is mounted read-only, not copied into the server's writable layer:
 
 ```sh
-# Prepare .env.restore-test with independent LOCAL_API_KEY, ADMIN_PASSWORD, SURREAL_USER=root and SURREAL_PASS values; chmod 600.
+# Prepare .env.restore-test with independent LOCAL_API_KEY, ADMIN_TOKEN, SURREAL_USER=root and SURREAL_PASS values; chmod 600.
 docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --wait surreal
 printf '%s\n' 'DEFINE NAMESPACE IF NOT EXISTS amadeus; USE NS amadeus; DEFINE DATABASE IF NOT EXISTS memory;' | docker compose -p amadeus-restore-test --env-file .env.restore-test exec -T surreal /surreal sql --endpoint http://127.0.0.1:8000 --hide-welcome
 docker compose -p amadeus-restore-test --env-file .env.restore-test run --rm --no-deps --user 0 -v /absolute/path/to/verified.surql:/restore.surql:ro surreal import --endpoint http://surreal:8000 --namespace amadeus --database memory /restore.surql
@@ -131,12 +131,24 @@ Initial retention policy: keep seven daily backups and selected weekly/monthly s
 
 References: [Docker local logging](https://docs.docker.com/engine/logging/drivers/local/), [Docker volumes](https://docs.docker.com/engine/storage/volumes/), [SurrealDB export](https://surrealdb.com/docs/reference/cli/db/commands/export), [SurrealDB import](https://surrealdb.com/docs/reference/cli/db/commands/import).
 
+## Dashboard authentication and optional remote access
+
+The Dashboard uses an independent 256-bit random `ADMIN_TOKEN` (64 lowercase hex characters); remove the old ADMIN_PASSWORD setting. Generate a new token with `openssl rand -hex 32`; never reuse LOCAL_API_KEY. Local access: paste `http://127.0.0.1:3183/?token=YOUR_ADMIN_TOKEN` into the browser address bar. A successful GET / exchanges the token for an HttpOnly, host-only, SameSite=Strict signed cookie and redirects to /. All other requests without a valid cookie receive plain 401. No login page, user database or browser-side token storage. Cookies expire after seven days (server checks the signed expiry), survive service restart with the same token, and are invalidated by rotating ADMIN_TOKEN and recreating only the memory container. Clear site cookies to end the browser's session. A token or stolen cookie remains a credential; keep URLs and cookies private. The URL may be recorded by browser history, proxies or edge logs despite no-referrer and the clean redirect; avoid sharing or logging complete login URLs. Use the address bar rather than following a cross-site link because the Host/Origin/Sec-Fetch-Site guards reject cross-site requests.
+
+Keep the existing MCP hostname and routing to 127.0.0.1:3182, unchanged bearer key and Sites URL. To enable the Dashboard over HTTPS:
+
+1. Set `ADMIN_PUBLIC_ORIGIN=https://memory.example.com` (replace with your exact HTTPS origin, no trailing slash) in the production .env; blank leaves loopback-only access. Recreate memory with the updated environment. No changes to the database or API contract.
+2. In Cloudflare Zero Trust's web-managed Tunnel, add a Published application route for that exact hostname to `http://127.0.0.1:3183` (host cloudflared). Leave HTTP Host Header unset or set it to the same public hostname, not 127.0.0.1; public requests must preserve Host and carry X-Forwarded-Proto: https. Enforce HTTPS at the edge; never send the token in an HTTP URL. Bypass caching for the entire Dashboard hostname, including assets and redirects; do not log query strings containing the token. Cloudflare Access is optional additional protection, not required for the application's authentication.
+3. Paste `https://memory.example.com/?token=YOUR_ADMIN_TOKEN` directly in the browser. Verify 401 without cookies, 303 to / with a valid token, Secure __Host- cookie, page/assets/API access, and rejection of other origins. Keep both host port mappings on loopback; no published database or router port. SSH local forwarding remains an alternative. If cloudflared runs in a container, explicitly configure its private networking rather than publishing the admin port.
+
+The application never derives a trusted host from forwarded headers. Origin must match the configured host, and all non-GET/HEAD operations require the exact Origin. Public HTTPS cookies are origin-bound and have the __Host- prefix; loopback cookies are separate and usable over local HTTP. No external authentication UI or frontend change.
+
 ## Acceptance and operation
 
 Before directing the existing tunnel to the new service:
 - Check imported counts and read several known TSPs by original Turn ID, including oldest/latest, same-session paging and metadata filters. Read the original Task UUID and compare all sources.
 - Restart memory and surreal, verify the same IDs and contents persist; test database unavailable with authenticated health and read/write calls (no false success). Restore service.
-- Verify unauthenticated API requests are rejected. Database port is not published. Host cloudflared can use http://127.0.0.1:3182; keep admin port 3183 private. For remote admin, use SSH local port forwarding to host loopback (`ssh -N -L 127.0.0.1:3183:127.0.0.1:3183 rion@SERVER_IP` from the workstation); do not tunnel it publicly. The current admin Host/Origin guard expects 127.0.0.1:3183. If cloudflared runs in a container, configure its network and API-only ingress separately, not the admin endpoint.
+- Verify unauthenticated API requests are rejected. Database port is not published. Host cloudflared can use http://127.0.0.1:3182 for the existing MCP route. The admin listener remains loopback-bound; use SSH forwarding or the explicitly configured, token-protected HTTPS Dashboard route described above.
 - Run remote acceptance from an authorized client with the same API key. Sites URL remains unchanged if the existing tunnel hostname is retained. Publish the nine-tool contract in sites-prompt.md after validating the new HTTP endpoints.
 - Follow the Linux backups and recovery section; verify restore into a separate instance before enabling the timer or retiring JSON backups. Never use docker compose down -v for routine shutdown.
 - Docker network isolation and host loopback mappings are required. Health failure does not automatically restart a running unhealthy container; use monitoring. The application starts only after DB readiness and fails closed on database errors.

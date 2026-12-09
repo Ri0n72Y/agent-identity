@@ -1,9 +1,12 @@
-# Optional locally managed named tunnel. Substitute your own values.
-# Require application bearer authentication; Access Service Auth is optional.
-# Never commit the actual credentials file or tunnel token.
+# Optional locally managed named tunnel; remotely managed tunnels use the web UI instead.
+# Never commit actual credentials or tunnel tokens. See DEPLOYMENT.md.
 tunnel: YOUR-TUNNEL-UUID
-credentials-file: C:/path/to/private/YOUR-TUNNEL-UUID.json
+credentials-file: /path/to/private/YOUR-TUNNEL-UUID.json
 ingress:
-  - hostname: connector.example.com
-    service: http://127.0.0.1:8000
+  - hostname: mcp.example.com
+    service: http://127.0.0.1:3182
+  # Optional dashboard route. First configure ADMIN_PUBLIC_ORIGIN and HTTPS/cache rules.
+  # Preserve the public Host header; do not rewrite it to loopback.
+  # - hostname: memory.example.com
+  #   service: http://127.0.0.1:3183
   - service: http_status:404
