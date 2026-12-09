@@ -4,7 +4,7 @@
     "module": "nodenext",
     "strict": true,
     "noEmit": true,
-    "verbatimModuleSyntax": true,
+    "verbatimModuleSyntax": false,
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "types": [

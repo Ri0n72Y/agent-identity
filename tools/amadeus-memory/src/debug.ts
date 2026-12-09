@@ -30,7 +30,7 @@ function scalar(value:unknown):string|number|boolean|null|undefined {
   return '[object]';
 }
 function argument(value:unknown):unknown {
-  if(value instanceof Error) return redact(value.name+': '+value.message);
+  if(value instanceof Error) return redact(value.stack || value.name+': '+value.message);
   if(Array.isArray(value)) return value.slice(0,50).map(scalar);
   if(value&&typeof value==='object'&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null)) {
     return Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(value)).slice(0,50)
@@ -41,7 +41,11 @@ function argument(value:unknown):unknown {
 }
 export function transportMessage(message:Message):LogEntry {
   const {sn,ts,name,type,level,args}=message;
-  return {sn,ts,name:redact(name),type,level,args:args.map(argument)};
+  const safeArgs=args.map(argument);
+  // Match Logger.format's native leading-Error handling: the stack is a text
+  // argument, never a format string, after crossing the JSON boundary.
+  if(args[0] instanceof Error) safeArgs.unshift('%s');
+  return {sn,ts,name:redact(name),type,level,args:safeArgs};
 }
 
 /** @summary Configure the native buffer and a console exporter, never a second buffer. */
