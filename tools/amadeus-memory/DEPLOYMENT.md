@@ -32,10 +32,14 @@ chmod 600 .env.acceptance
 # Edit .env.acceptance with independent random credentials; do not reuse production secrets.
 docker compose -p amadeus-acceptance --env-file .env.acceptance config --quiet
 docker compose -p amadeus-acceptance --env-file .env.acceptance up -d --build --wait
-docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory node src/check-short.ts --disposable
+# Pipe the most recent local launch token from private container logs; do not print it.
+docker compose -p amadeus-acceptance --env-file .env.acceptance logs --no-log-prefix memory |
+  sed -n 's|^Dashboard authorization: http://127.0.0.1:3183/?token=||p' |
+  tail -n 1 |
+  docker compose -p amadeus-acceptance --env-file .env.acceptance exec -T memory node src/check-short.ts --disposable
 docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory node src/check.ts
 docker compose -p amadeus-acceptance --env-file .env.acceptance ps
-docker compose -p amadeus-acceptance --env-file .env.acceptance logs --tail=50 memory surreal
+docker compose -p amadeus-acceptance --env-file .env.acceptance logs --tail=50 memory surreal | sed '/Dashboard authorization:/d'
 # Only after confirming this is the disposable acceptance project:
 docker compose -p amadeus-acceptance --env-file .env.acceptance down -v
 ```
@@ -45,7 +49,7 @@ This validates the actual container image, SurrealDB integration, HTTP API and p
 ## Prepare
 
 - Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Do not fabricate missing IDs.
-- Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS and ADMIN_TOKEN (generate the latter with `openssl rand -hex 32`). Keep credentials private and restrict Docker host access.
+- Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS. Keep credentials private and restrict Docker host access.
 - Run commands in tools/amadeus-memory. Docker Compose v2 is required. Build first and inspect configuration without printing secrets to shared logs.
 
 ```sh
@@ -64,7 +68,7 @@ docker compose -p amadeus-memory stop memory
 docker compose -p amadeus-memory run --rm --no-deps -v "/absolute/path/to/backup:/legacy:ro" memory node src/database/migrate.ts /legacy
 docker compose -p amadeus-memory up -d --wait memory
 docker compose -p amadeus-memory ps
-docker compose -p amadeus-memory logs --tail=50 memory
+docker compose -p amadeus-memory logs --tail=50 memory | sed '/Dashboard authorization:/d'
 docker compose -p amadeus-memory exec memory node -e "fetch('http://127.0.0.1:3182/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY}}).then(async r=>{console.log('health',r.status);if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 ```
 
@@ -83,7 +87,7 @@ Use the actual HDD mountpoint, not a subdirectory of an unmounted disk. The scri
 Before enabling scheduling, manually export and restore into a separate, freshly created Compose project with independent credentials/volume and no tunnel. Stop the production or test stack first if it owns the fixed host ports. Start only the restore project's database, initialize its namespace/database, then import the trusted export through a temporary CLI container before starting the application. The temporary CLI runs as root solely to read the private host file; the database server remains unprivileged. The file is mounted read-only, not copied into the server's writable layer:
 
 ```sh
-# Prepare .env.restore-test with independent LOCAL_API_KEY, ADMIN_TOKEN, SURREAL_USER=root and SURREAL_PASS values; chmod 600.
+# Prepare .env.restore-test with independent LOCAL_API_KEY, SURREAL_USER=root and SURREAL_PASS values; chmod 600.
 docker compose -p amadeus-restore-test --env-file .env.restore-test up -d --wait surreal
 printf '%s\n' 'DEFINE NAMESPACE IF NOT EXISTS amadeus; USE NS amadeus; DEFINE DATABASE IF NOT EXISTS memory;' | docker compose -p amadeus-restore-test --env-file .env.restore-test exec -T surreal /surreal sql --endpoint http://127.0.0.1:8000 --hide-welcome
 docker compose -p amadeus-restore-test --env-file .env.restore-test run --rm --no-deps --user 0 -v /absolute/path/to/verified.surql:/restore.surql:ro surreal import --endpoint http://surreal:8000 --namespace amadeus --database memory /restore.surql
@@ -133,13 +137,15 @@ References: [Docker local logging](https://docs.docker.com/engine/logging/driver
 
 ## Dashboard authentication and optional remote access
 
-The Dashboard uses an independent 256-bit random `ADMIN_TOKEN` (64 lowercase hex characters); remove the old ADMIN_PASSWORD setting. Generate a new token with `openssl rand -hex 32`; never reuse LOCAL_API_KEY. Local access: paste `http://127.0.0.1:3183/?token=YOUR_ADMIN_TOKEN` into the browser address bar. A successful GET / exchanges the token for an HttpOnly, host-only, SameSite=Strict signed cookie and redirects to /. All other requests without a valid cookie receive plain 401. No login page, user database or browser-side token storage. Cookies expire after seven days (server checks the signed expiry), survive service restart with the same token, and are invalidated by rotating ADMIN_TOKEN and recreating only the memory container. Clear site cookies to end the browser's session. A token or stolen cookie remains a credential; keep URLs and cookies private. The URL may be recorded by browser history, proxies or edge logs despite no-referrer and the clean redirect; avoid sharing or logging complete login URLs. Use the address bar rather than following a cross-site link because the Host/Origin/Sec-Fetch-Site guards reject cross-site requests.
+Every Memory process startup generates a random 256-bit launch token and a separate random 256-bit Cookie signing key. Both are process-local; no ADMIN_TOKEN or ADMIN_PASSWORD setting is needed (remove legacy settings). The startup console intentionally prints the local and, if enabled, public authorization URLs on lines beginning `Dashboard authorization: `. Retrieve them privately with `docker compose -p amadeus-memory logs --no-log-prefix memory | grep '^Dashboard authorization:' | tail -n 2`; use the latest URL for the configured origin. These lines are credentials, not shareable diagnostics: do not paste them into chat, expose the raw container logs, or ship them to external logging services. The application DEBUG stream never receives these URLs or the signing key. If log rotation has removed the current URL and no browser session remains, restart only the memory service to obtain fresh credentials.
+
+Paste the authorization URL directly into the browser address bar. A successful GET / exchanges the launch token for an HttpOnly, host-only, SameSite=Strict signed cookie and redirects to /. All other requests without a valid cookie receive plain 401. No login page, user database, credential file or browser-side token storage. Cookies expire after seven days (server checks signed expiry) or at process restart, whichever comes first. Restarting Memory invalidates all previous launch tokens and cookies without changing the MCP API key or database. Clear site cookies to end the browser session. A token or stolen cookie remains a credential while valid; the URL can be recorded in browser history or proxy logs despite no-referrer and the clean redirect. Avoid sharing full login URLs, and use the address bar rather than following a cross-site link because Host/Origin/Sec-Fetch-Site guards reject cross-site requests.
 
 Keep the existing MCP hostname and routing to 127.0.0.1:3182, unchanged bearer key and Sites URL. To enable the Dashboard over HTTPS:
 
 1. Set `ADMIN_PUBLIC_ORIGIN=https://memory.example.com` (replace with your exact HTTPS origin, no trailing slash) in the production .env; blank leaves loopback-only access. Recreate memory with the updated environment. No changes to the database or API contract.
 2. In Cloudflare Zero Trust's web-managed Tunnel, add a Published application route for that exact hostname to `http://127.0.0.1:3183` (host cloudflared). Leave HTTP Host Header unset or set it to the same public hostname, not 127.0.0.1; public requests must preserve Host and carry X-Forwarded-Proto: https. Enforce HTTPS at the edge; never send the token in an HTTP URL. Bypass caching for the entire Dashboard hostname, including assets and redirects; do not log query strings containing the token. Cloudflare Access is optional additional protection, not required for the application's authentication.
-3. Paste `https://memory.example.com/?token=YOUR_ADMIN_TOKEN` directly in the browser. Verify 401 without cookies, 303 to / with a valid token, Secure __Host- cookie, page/assets/API access, and rejection of other origins. Keep both host port mappings on loopback; no published database or router port. SSH local forwarding remains an alternative. If cloudflared runs in a container, explicitly configure its private networking rather than publishing the admin port.
+3. Paste the current public authorization URL from the private startup console directly in the browser. Verify 401 without cookies, 303 to / with a valid token, Secure __Host- cookie, page/assets/API access, and rejection of other origins. Keep both host port mappings on loopback; no published database or router port. SSH local forwarding remains an alternative. If cloudflared runs in a container, explicitly configure its private networking rather than publishing the admin port.
 
 The application never derives a trusted host from forwarded headers. Origin must match the configured host, and all non-GET/HEAD operations require the exact Origin. Public HTTPS cookies are origin-bound and have the __Host- prefix; loopback cookies are separate and usable over local HTTP. No external authentication UI or frontend change.
 

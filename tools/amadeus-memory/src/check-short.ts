@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict';
-import { readRuntimeConfig, secret } from './config.ts';
+import { readFileSync } from 'node:fs';
+import { readRuntimeConfig } from './config.ts';
 import { createClient } from './client.ts';
 
 // This acceptance changes the singleton Short Memory index. NEVER run on a real
 // memory database. Require both explicit intent and a completely empty database.
 assert.deepEqual(process.argv.slice(2), ['--disposable'], 'Run only on a fresh disposable Compose instance.');
+// The launch token belongs to the running server, not to this separate process.
+if (process.stdin.isTTY) throw new Error('Pass the current launch token through stdin; see DEPLOYMENT.md.');
+const launchToken = readFileSync(0, 'utf8').trim();
+if (!/^[0-9a-f]{64}$/.test(launchToken)) throw new Error('Expected a launch token on stdin.');
 const config = readRuntimeConfig();
+const adminOrigin = 'http://127.0.0.1:' + config.adminPort;
+const anonymous = createClient(adminOrigin);
+assert.equal((await anonymous.get('/')).status,401);
+// Authenticate before any test writes, so a missing or stale token cannot leave partial acceptance data.
+const login = await anonymous.get('/', { params: {token:launchToken} }).catch(() => { throw new Error('Dashboard authorization request failed.'); });
+assert.equal(login.status,303,'Expected current launch token.');
+assert.equal(login.headers.location,'/');
+const cookies = login.headers['set-cookie'];
+assert.ok(Array.isArray(cookies) && cookies.length === 1);
+const cookie = cookies[0].split(';')[0];
+const admin = createClient(adminOrigin,{Cookie:cookie,Origin:adminOrigin});
 const origin = 'http://127.0.0.1:' + config.port;
 const client = createClient(origin, { Authorization: 'Bearer ' + config.key });
 async function call(path: string, args: object, status = 200) {
@@ -90,16 +106,6 @@ assert.ok(tasks.nextAfterTaskId);
 assert.equal((await call('/task/list',{limit:1,afterTaskId:tasks.nextAfterTaskId})).records.length,1);
 
 // Admin shares domain routes behind separate authentication.
-const adminOrigin = 'http://127.0.0.1:' + config.adminPort;
-const anonymous = createClient(adminOrigin);
-assert.equal((await anonymous.get('/')).status,401);
-const login = await anonymous.get('/', { params: {token:secret('ADMIN_TOKEN')} });
-assert.equal(login.status,303);
-assert.equal(login.headers.location,'/');
-const cookies = login.headers['set-cookie'];
-assert.ok(Array.isArray(cookies) && cookies.length === 1);
-const cookie = cookies[0].split(';')[0];
-const admin = createClient(adminOrigin,{Cookie:cookie,Origin:adminOrigin});
 assert.equal((await createClient(adminOrigin,{Host:'other.example'}).get('/')).status,403);
 assert.equal((await admin.get('/')).status,200);
 assert.equal((await admin.get('/debug')).status,200);
