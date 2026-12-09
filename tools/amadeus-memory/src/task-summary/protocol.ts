@@ -53,4 +53,4 @@ export function expandedTaskLists(query: TaskQuery): ('summarized' | 'new')[] {
   return (['summarized', 'new'] as const).filter(field =>
     query.fields.includes(field) && (query.includeTSP ?? field === 'new'));
 }
-export const taskRefs = (task: TaskSummary) => [...task.summarized, ...task.new];
+export const taskRefs = (task: Pick<TaskSummary,'summarized'|'new'>) => [...task.summarized, ...task.new];

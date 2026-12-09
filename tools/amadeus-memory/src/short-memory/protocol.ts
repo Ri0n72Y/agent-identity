@@ -22,13 +22,17 @@ export const diarySchema = z.object({
   summary: z.string().refine(s => s.trim().length > 0, 'Expected a nonempty diary.'),
 }).strict();
 export type Diary = z.infer<typeof diarySchema>;
+const sortOrder = z.enum(['desc','asc']);
+export type SortOrder = z.infer<typeof sortOrder>;
 export const listTasksSchema = z.object({
+  order: sortOrder.optional(), // absent preserves the MCP UUID cursor contract
   afterTaskId: taskId.optional(),
   limit: z.number().int().min(1).max(20).default(10),
 }).strict();
 const label = (max: number) => z.string().min(1).max(max).refine(s => s.trim() === s && !/[\x00-\x1f\x7f]/.test(s));
 const date = z.iso.datetime({ offset: true }).refine(s => Number.isFinite(Date.parse(s))).transform(s => new Date(s).toISOString());
 export const listTurnsSchema = z.object({
+  order: sortOrder.default('desc'),
   sessionId: label(120).optional(), source: label(64).optional(), project: label(256).optional(),
   from: date.optional(), to: date.optional(), beforeTurnId: turnIdSchema.optional(),
   limit: z.number().int().min(1).max(20).default(10),

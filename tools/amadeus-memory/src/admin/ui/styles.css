@@ -84,3 +84,26 @@ pre { background:var(--sidebar); border:1px solid var(--border); border-radius:v
 .inline-tsp { border:1px solid var(--border); border-radius:var(--radius); padding:12px; background:var(--background); }
 .source-row { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .source-row > .button { align-self:flex-start; max-width:100%; }
+
+/* Compact list controls and record header actions. IDs remain selectable text. */
+.button-icon { width:36px; height:36px; }
+.record-header[data-slot=card-header],.detail-toolbar,.list-toolbar,.reference-row { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:10px; min-width:0; }
+.record-heading { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.record-header .button-icon { align-self:flex-start; }
+.detail-toolbar { align-items:flex-start; flex-wrap:wrap; }
+.detail-toolbar .actions { flex:0 1 auto; }
+.detail-actions { justify-content:flex-end; }
+.list-toolbar { flex-wrap:wrap; }
+.time-order[data-slot=select] { width:auto; min-width:112px; }
+.filter-actions { flex:0 0 auto; align-self:flex-end; padding-bottom:1px; }
+.reference-row { background:var(--muted); border-radius:var(--radius); padding:2px 4px 2px 10px; }
+.reference-row .record-id { flex:1; min-width:0; }
+.related-tasks { display:flex; flex-direction:column; gap:5px; }
+.daily-section { gap:9px; }
+.copy-control { display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px; min-width:0; }
+.copy-fallback { flex:1 1 280px; min-width:0; max-width:100%; }
+[data-slot=card].card { gap:8px; padding:12px 14px; }
+@media(max-width:750px) { .button-icon { width:40px;height:40px; } .filter-actions { align-self:flex-end; } .detail-toolbar .record-heading { flex-basis:180px; } }
+
+.detail-toolbar .actions:has(.copy-fallback) { flex-basis:100%; }
+.copy-control:has(.copy-fallback) { flex:1 1 280px; }

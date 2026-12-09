@@ -1,14 +1,14 @@
 import { FileError } from '../filesystem/types.ts';
 import type { Database } from './surreal.ts';
 import { decodeTurn, orderKey, turnFields, taskFields, batches, timeCondition } from './memory.ts';
-import { taskSummarySchema, taskRefs } from '../task-summary/protocol.ts';
+import { taskSummarySchema, projectedTaskSchema, taskRefs } from '../task-summary/protocol.ts';
 import { storedRecordSchema } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import { eventTime } from '../tsp/time.ts';
 import { taskTimeRange } from '../task-summary/time.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 import { listTasksSchema, listTurnsSchema } from '../short-memory/protocol.ts';
-import type { ListTasks, ListTurns } from '../short-memory/protocol.ts';
+import type { ListTasks, ListTurns, SortOrder } from '../short-memory/protocol.ts';
 import { diarySchema } from '../short-memory/protocol.ts';
 
 const maxBytes = 4 * 1024 * 1024;
@@ -23,6 +23,9 @@ function bounded<T>(rows: T[], limit: number) {
   return { records, more: records.length < rows.length };
 }
 const originSchema = storedRecordSchema.pick({ turnId: true, timestamp: true, createdAt: true });
+const taskIndexSchema = projectedTaskSchema.pick({taskId:true,summarized:true,new:true}).required();
+type TaskIndex = Pick<TaskSummary,'taskId'|'summarized'|'new'>;
+const effectiveTime = '(timestamp ?? createdAt)';
 
 export function createCatalog(db: Database) {
   async function listTurns(input: ListTurns) {
@@ -36,24 +39,66 @@ export function createCatalog(db: Database) {
     if (q.from || q.to) conditions.push(timeCondition(q.from,q.to));
     if (q.from) vars.from = q.from;
     if (q.to) vars.to = q.to;
-    if (q.beforeTurnId) { conditions.push('orderKey < $cursorBefore'); vars.cursorBefore = orderKey(q.beforeTurnId); }
-    const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp' +
-      (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY orderKey DESC LIMIT $count;', vars);
-    const { records, more } = bounded(rows.map(decodeTurn), q.limit);
+    const direction=q.order==='asc'?'ASC':'DESC', op=q.order==='asc'?'>':'<';
+    if (q.beforeTurnId) {
+      // The cursor identifies the last record on the previous page. The same
+      // time + ID tie-breaker works in either direction and across backfills.
+      const cursor=(await db.rows('SELECT turnId, timestamp, createdAt FROM tsp WHERE orderKey = $key;', {key:orderKey(q.beforeTurnId)})).map(row=>originSchema.parse(row))[0];
+      if (!cursor) throw new FileError(400,'TSP cursor no longer exists; reset pagination.');
+      vars.cursorTime=eventTime(cursor); vars.cursorKey=orderKey(cursor.turnId);
+      conditions.push('(' + effectiveTime + ' ' + op + ' $cursorTime OR (' + effectiveTime + ' = $cursorTime AND orderKey ' + op + ' $cursorKey))');
+    }
+    const rows = await db.rows('SELECT ' + turnFields + ', ' + effectiveTime + ' AS eventTime FROM tsp' +
+      (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY eventTime ' + direction + ', orderKey ' + direction + ' LIMIT $count;', vars);
+    const { records, more } = bounded(rows.map(row=>{
+      const {eventTime:time,...record}=row as {eventTime:string};
+      const decoded=decodeTurn(record);
+      if(time!==eventTime(decoded)) throw new Error('Invalid effective time.');
+      return decoded;
+    }), q.limit);
     return { records, nextBeforeTurnId: more ? records.at(-1)!.turnId : null };
   }
   async function listTasks(input: ListTasks) {
     const parsed = listTasksSchema.safeParse(input);
     if (!parsed.success) throw new FileError(400, 'Invalid Task list arguments.');
     const q = parsed.data;
+    if(q.order) return tasksByTime(q.order,q.limit,q.afterTaskId);
     const rows = await db.rows('SELECT ' + taskFields + ' FROM task_summary' +
       (q.afterTaskId ? ' WHERE taskId > $cursorAfter' : '') + ' ORDER BY taskId ASC LIMIT $count;',
       { ...(q.afterTaskId ? { cursorAfter: q.afterTaskId } : {}), count: q.limit + 1 });
     const { records, more } = bounded(rows.map(row => taskSummarySchema.parse(row)), q.limit);
     return { records: await withTimeRanges(records), nextAfterTaskId: more ? records.at(-1)!.taskId : null };
   }
+  /** @summary Sort the derived Task time index before loading the selected page of summaries. */
+  async function tasksByTime(order:SortOrder,limit:number,after?:string) {
+    const index: {taskId:string;timeRange:ReturnType<typeof taskTimeRange>}[]=[];
+    let cursor:string|undefined;
+    while(true) {
+      const rows=await db.rows('SELECT taskId, summarized, `new` FROM task_summary' +
+        (cursor?' WHERE taskId > $cursorAfter':'')+' ORDER BY taskId ASC LIMIT 20;',
+        cursor?{cursorAfter:cursor}:{});
+      const refs=rows.map(row=>taskIndexSchema.parse(row));
+      for(const {taskId,timeRange} of await withTimeRanges(refs)) index.push({taskId,timeRange});
+      if(rows.length<20) break;
+      cursor=refs.at(-1)!.taskId;
+    }
+    const sign=order==='asc'?1:-1;
+    index.sort((a,b)=>sign*((a.timeRange.end??'').localeCompare(b.timeRange.end??'') || a.taskId.localeCompare(b.taskId)));
+    const offset=after?index.findIndex(task=>task.taskId===after)+1:0;
+    if(after && !offset) throw new FileError(400,'Task cursor no longer exists; reset pagination.');
+    const page=index.slice(offset,offset+limit+1);
+    if(!page.length) return {records:[],nextAfterTaskId:null};
+    const rows=await db.rows('SELECT '+taskFields+' FROM task_summary WHERE taskId IN $ids;', {ids:page.map(t=>t.taskId)});
+    const byId=new Map(rows.map(row=>{const task=taskSummarySchema.parse(row);return [task.taskId,task] as const;}));
+    const {records,more}=bounded(page.map(({taskId,timeRange})=>{
+      const task=byId.get(taskId);
+      if(!task) throw new FileError(409,'Task list changed; reload the page.');
+      return {...task,timeRange};
+    }),limit);
+    return {records,nextAfterTaskId:more?records.at(-1)!.taskId:null};
+  }
   /** @summary Resolve source times in batches without loading any TSP prose. */
-  async function withTimeRanges(tasks: TaskSummary[]) {
+  async function withTimeRanges<T extends TaskIndex>(tasks: T[]) {
     const times = new Map<string, string>();
     for (const ids of batches([...new Set(tasks.flatMap(taskRefs))], 100)) {
       const rows = await db.rows('SELECT turnId, timestamp, createdAt FROM tsp WHERE orderKey IN $keys;', { keys: ids.map(orderKey) });

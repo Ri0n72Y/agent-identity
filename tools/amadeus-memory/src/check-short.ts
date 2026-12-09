@@ -167,6 +167,28 @@ assert.equal((await admin.get('/debug')).status,200);
 assert.equal((await admin.get('/tsp?project=Test+A')).status,200);
 assert.equal((await admin.get('/task')).status,200);
 assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).data.records[0].turnId,b);
+// Historical overrides and equal effective times must sort before pagination.
+// Legacy override was cleared above; its 2020 allocation time is the earliest.
+const expectedTurns=[legacyId,a,b,...extraIds,c];
+for(const order of ['asc','desc'] as const) {
+  const seen:string[]=[];
+  let cursor:string|undefined;
+  do {
+    const result=await admin.post('/memory/tsp/list',{order,limit:3,...(cursor?{beforeTurnId:cursor}:{})});
+    assert.equal(result.status,200);
+    seen.push(...result.data.records.map((record:{turnId:string})=>record.turnId));
+    cursor=result.data.nextBeforeTurnId;
+  } while(cursor && seen.length<=expectedTurns.length);
+  assert.equal(cursor,null);
+  assert.deepEqual(seen,order==='asc'?expectedTurns:[...expectedTurns].reverse());
+  const ordered=order==='asc'?[taskId,secondTask]:[secondTask,taskId];
+  const firstPage=await call('/task/list',{order,limit:1});
+  assert.deepEqual(firstPage.records.map((task:{taskId:string})=>task.taskId),ordered.slice(0,1));
+  assert.ok(firstPage.nextAfterTaskId);
+  const nextPage=await call('/task/list',{order,limit:1,afterTaskId:firstPage.nextAfterTaskId});
+  assert.deepEqual(nextPage.records.map((task:{taskId:string})=>task.taskId),ordered.slice(1));
+  assert.equal(nextPage.nextAfterTaskId,null);
+}
 assert.deepEqual((await admin.post('/short-memory/get',{date:yesterday,raw:true})).data,await call('/short-memory/get',{date:yesterday,raw:true}));
 assert.deepEqual((await admin.post('/task/get',{taskId,includeTSP:true})).data,await call('/task/get',{taskId,includeTSP:true}));
 const update = {taskId,summary:'MANUALLY EDITED',summarized:[a,b],new:[]};
