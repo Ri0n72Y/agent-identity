@@ -1,12 +1,13 @@
 import axios from 'axios';
 import { debug } from '../debug.ts';
+import type { DebugLog } from '../debug.ts';
 
 export type DatabaseConfig = { endpoint: string; username: string; password: string };
 type Statement = { status: string; result: unknown };
 
 // HTTP RPC supports bound JSON parameters, including full-sized memory records.
 // Never log Axios errors, SQL parameters, response bodies or credentials.
-export function createDatabase(config: DatabaseConfig) {
+export function createDatabase(config: DatabaseConfig, log:DebugLog=debug) {
   const client = axios.create({
     baseURL: config.endpoint, auth: { username: config.username, password: config.password },
     headers: { 'Surreal-NS': 'amadeus', 'Surreal-DB': 'memory', Accept: 'application/json' },
@@ -20,7 +21,7 @@ export function createDatabase(config: DatabaseConfig) {
           body.result.some((s: Statement) => s.status !== 'OK')) throw new Error('Database rejected query.');
       return body.result.map((s: Statement) => s.result);
     } catch {
-      debug('database.query_failed', { reason: 'Database operation failed or result unknown.' });
+      log('database.query_failed', { reason: 'Database operation failed or result unknown.' });
       throw new Error('Database operation failed or result unknown.');
     }
   }

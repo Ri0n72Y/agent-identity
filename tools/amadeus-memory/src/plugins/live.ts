@@ -2,18 +2,16 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { FiberState, type Context } from 'cordis';
-import Fs from '@cordisjs/fs';
-import NodeFs from '@cordisjs/fs-node';
-import Hmr from '@cordisjs/hmr';
-import { debug } from '../debug.ts';
-import type {} from './contracts.ts';
+import type {} from '@cordisjs/hmr';
+import type {} from '../runtime/contracts.ts';
 
 const source=resolve(import.meta.dirname,'..');
 const assets=resolve(source,'../dist/admin');
 const adminEntry=join(source,'plugins/admin.ts');
-// These paths are host-owned even if some are reached dynamically during boot.
+// These providers are plugins, but changing their process-lifetime resources requires a planned restart.
 const restartFiles=new Set(['start.ts','config.ts','debug.ts','database/surreal.ts',
-  'database/initialize.ts','database/write-state.ts','tsp/identity.ts','admin/auth.ts']);
+  'database/initialize.ts','database/write-state.ts','tsp/identity.ts','admin/auth.ts',
+  ...['config','diagnostics','database','writer','auth','http','live'].map(name=>'plugins/'+name+'.ts')]);
 
 function sourcePath(path:string) {
   return relative(source,path).split(sep).join('/');
@@ -44,14 +42,13 @@ async function snapshot() {
   return files;
 }
 
-/** @summary Use upstream Cordis HMR; only the local operator's HUP applies a finished change set. */
-export async function installLiveReload(ctx:Context) {
-  const fs=await ctx.use(Fs);
-  const nodeFs=await ctx.use(NodeFs);
-  const fiber=await ctx.use(Hmr,{watch:{enabled:false,files:[],debounce:100}});
-  const hmr=ctx.get('std:hmr');
-  if(!hmr || [fs,nodeFs,fiber].some(f=>f.state!==FiberState.ACTIVE))
-    throw new Error('Cordis HMR initialization failed.');
+export const name='amadeus-live';
+export const inject=['std:hmr','amadeusDiagnostics'];
+
+/** @summary Own the local reload trigger as an effect; the upstream HMR component owns module replacement. */
+export async function apply(ctx:Context) {
+  const hmr=ctx.std.hmr;
+  const {debug}=ctx.amadeusDiagnostics;
   let baseline=await snapshot();
   let pending:Promise<void>|undefined;
   // A failed apply may leave a fiber inactive even when disk content is later
@@ -74,7 +71,7 @@ export async function installLiveReload(ctx:Context) {
     for(const path of roots) retry.add(path);
     const result=await hmr!.reconcile(()=>roots);
     const failed=result.settled.filter(f=>f.state!==FiberState.ACTIVE).length;
-    const ready=Boolean(ctx.get('amadeusMemory')&&ctx.get('amadeusApi')&&ctx.get('amadeusAdmin'));
+    const ready=Boolean(ctx.get('amadeusTsp')&&ctx.get('amadeusTasks')&&ctx.get('amadeusShort')&&ctx.get('amadeusApi')&&ctx.get('amadeusAdmin'));
     if(result.aborted.length||result.skipped.length||failed||!ready) {
       // Never log raw HMR errors, source lines, module exports or configuration.
       debug('live.reload_failed',{aborted:result.aborted.length,skipped:result.skipped.length,failed,ready});
@@ -88,17 +85,12 @@ export async function installLiveReload(ctx:Context) {
     if(pending) {debug('live.reload_busy');return;}
     pending=reconcile().catch(()=>debug('live.reload_failed',{reason:'Reload could not be completed.'})).finally(()=>{pending=undefined;});
   }
-  return {
-    start() {
-      process.on('SIGHUP',onSignal);
-      debug('live.ready',{watch:false,trigger:'SIGHUP'});
-    },
-    async stop() {
+  ctx.effect(()=>{
+    process.on('SIGHUP',onSignal);
+    debug('live.ready',{watch:false,trigger:'SIGHUP'});
+    return async()=>{
       process.off('SIGHUP',onSignal);
       await pending;
-      await fiber.dispose();
-      await nodeFs.dispose();
-      await fs.dispose();
-    },
-  };
+    };
+  });
 }

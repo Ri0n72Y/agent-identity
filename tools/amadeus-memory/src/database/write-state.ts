@@ -1,7 +1,7 @@
 import type { Database } from './surreal.ts';
 import { nextTurnId } from '../tsp/identity.ts';
 
-/** @summary Own the mutation queue and Snowflake high-water mark for the entire host lifetime. */
+/** @summary Own the mutation queue and Snowflake high-water mark for the lifetime of the writer plugin. */
 export async function createWriteState(db: Database) {
   const latest = await db.rows('SELECT orderKey FROM tsp ORDER BY orderKey DESC LIMIT 1;');
   let last = latest.length ? BigInt((latest[0] as {orderKey:string}).orderKey) : 0n;

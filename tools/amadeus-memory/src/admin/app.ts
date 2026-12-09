@@ -7,6 +7,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '@hono/zod-validator';
 import { FileError } from '../filesystem/types.ts';
 import { debug, getDebugLogs } from '../debug.ts';
+import type { Diagnostics } from '../debug.ts';
 import { listTurnsSchema } from '../short-memory/protocol.ts';
 import { createMemoryRoutes, createTspRoutes } from '../memory-routes.ts';
 import type { TspService } from '../tsp/service.ts';
@@ -17,7 +18,7 @@ import type { Catalog } from '../database/catalog.ts';
 type MemoryPanel = { tsp: TspService; tasks: TaskSummaryService; short: ShortMemoryService; catalog: Catalog };
 
 // The admin app has its own listener, never mounted in the MCP API app.
-export async function createAdminApp(port: number, auth: AdminAuth, memory?: MemoryPanel) {
+export async function createAdminApp(port: number, auth: AdminAuth, memory?: MemoryPanel, diagnostics:Diagnostics={debug,getDebugLogs}) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
@@ -33,7 +34,7 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   app.onError((error, c) => {
     if (error instanceof FileError) return c.json({ error: error.message }, error.status);
     if (error instanceof HTTPException) return error.getResponse();
-    debug('admin.request_failed', { reason: 'Management operation failed.' });
+    diagnostics.debug('admin.request_failed', { reason: 'Management operation failed.' });
     return c.json({ error: 'Management operation failed.' }, 500);
   });
   // Fixed local assets and explicit SPA routes only; never expose filesystem directories.
@@ -55,12 +56,12 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(after) || after < 0) {
       return c.json({ error: 'Invalid log cursor.' }, 400);
     }
-    return c.json(getDebugLogs(c.req.query('instance'), after));
+    return c.json(diagnostics.getDebugLogs(c.req.query('instance'), after));
   });
   if (memory) {
     app.post('/memory/tsp/list', zValidator('json', listTurnsSchema), async c => c.json(await memory.catalog.listTurns(c.req.valid('json'))));
-    app.route('/', createTspRoutes(memory.tsp));
-    app.route('/', createMemoryRoutes(memory.tasks, { short: memory.short, catalog: memory.catalog }));
+    app.route('/', createTspRoutes(memory.tsp,diagnostics.debug));
+    app.route('/', createMemoryRoutes(memory.tasks, { short: memory.short, catalog: memory.catalog },diagnostics.debug));
   }
   return app;
 }

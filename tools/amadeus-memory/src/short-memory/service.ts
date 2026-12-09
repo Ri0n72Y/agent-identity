@@ -2,6 +2,7 @@ import { FileError } from '../filesystem/types.ts';
 import type { Database } from '../database/surreal.ts';
 import type { Catalog } from '../database/catalog.ts';
 import { debug } from '../debug.ts';
+import type { DebugLog } from '../debug.ts';
 import { eventTime } from '../tsp/time.ts';
 import { getShortMemorySchema, diarySchema } from './protocol.ts';
 import type { GetShortMemory, Diary } from './protocol.ts';
@@ -12,7 +13,7 @@ import type { DayMemory } from './render.ts';
 type Serialize = <T>(work: () => Promise<T>) => Promise<T>;
 const maxBytes = 4 * 1024 * 1024;
 
-export function createShortMemory(db: Database, catalog: Catalog, serialize: Serialize, zone = 'Asia/Shanghai') {
+export function createShortMemory(db: Database, catalog: Catalog, serialize: Serialize, zone = 'Asia/Shanghai', log:DebugLog=debug) {
   dayKey(Date.now(), zone);
   async function get(input: GetShortMemory) {
     const parsed = getShortMemorySchema.safeParse(input);
@@ -59,7 +60,7 @@ export function createShortMemory(db: Database, catalog: Catalog, serialize: Ser
       throw new FileError(413, 'Diary exceeds 1 MiB.');
     return serialize(async () => {
       await db.query('UPSERT type::record("diary", $day) CONTENT $data RETURN NONE;', { day: diary.date, data: diary });
-      debug('diary.write.complete', { date: diary.date });
+      log('diary.write.complete', { date: diary.date });
       return { ok: true as const, date: diary.date };
     });
   }

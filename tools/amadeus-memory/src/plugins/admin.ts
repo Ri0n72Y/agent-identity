@@ -3,12 +3,12 @@ import type {} from '../runtime/contracts.ts';
 import { createAdminApp } from '../admin/app.ts';
 
 export const name='amadeus-admin';
-export const inject=['amadeusRuntime','amadeusMemory'];
+export const inject=["amadeusConfig","amadeusAuth","amadeusDiagnostics","amadeusTsp","amadeusTasks","amadeusShort","amadeusCatalog"];
 
-/** @summary Build authenticated Dashboard routes and read one generation of local assets. */
+/** @summary Publish the independently authenticated Dashboard handler. */
 export async function apply(ctx:Context) {
-  const {config,auth}=ctx.amadeusRuntime;
-  const {tsp,tasks,short,catalog}=ctx.amadeusMemory;
-  const app=await createAdminApp(config.adminPort,auth,{tsp,tasks,short,catalog});
+  const app=await createAdminApp(ctx.amadeusConfig.adminPort,ctx.amadeusAuth,{
+    tsp:ctx.amadeusTsp,tasks:ctx.amadeusTasks,short:ctx.amadeusShort,catalog:ctx.amadeusCatalog,
+  },ctx.amadeusDiagnostics);
   ctx.provide('amadeusAdmin',{fetch:(request:Request)=>app.fetch(request)});
 }

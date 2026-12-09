@@ -1,19 +1,27 @@
 import type { AdminAuth } from '../admin/auth.ts';
-import type { readRuntimeConfig } from '../config.ts';
+import type { readRuntimeConfig,readDatabaseConfig } from '../config.ts';
 import type { Database } from '../database/surreal.ts';
 import type { WriteState } from '../database/write-state.ts';
-import type { createDatabaseMemory } from '../database/memory.ts';
+import type { Diagnostics } from '../debug.ts';
+import type { TspService } from '../tsp/service.ts';
+import type { TaskSummaryService } from '../task-summary/service.ts';
 import type { Catalog } from '../database/catalog.ts';
 import type { ShortMemoryService } from '../short-memory/service.ts';
 
-export type Runtime = { config:ReturnType<typeof readRuntimeConfig>; auth:AdminAuth; db:Database; writer:WriteState };
-export type MemoryServices = ReturnType<typeof createDatabaseMemory> & { catalog:Catalog; short:ShortMemoryService };
-export type HttpHandler = { fetch:(request:Request)=>Response|Promise<Response> };
+export type RuntimeConfig=ReturnType<typeof readRuntimeConfig> & {database:ReturnType<typeof readDatabaseConfig>};
+export type HttpHandler={fetch:(request:Request)=>Response|Promise<Response>};
 
 declare module 'cordis' {
   interface Context {
-    amadeusRuntime:Runtime;
-    amadeusMemory:MemoryServices;
+    amadeusConfig:RuntimeConfig;
+    amadeusDiagnostics:Diagnostics;
+    amadeusAuth:AdminAuth;
+    amadeusDatabase:Database;
+    amadeusWriter:WriteState;
+    amadeusTsp:TspService;
+    amadeusTasks:TaskSummaryService;
+    amadeusCatalog:Catalog;
+    amadeusShort:ShortMemoryService;
     amadeusApi:HttpHandler;
     amadeusAdmin:HttpHandler;
   }
