@@ -8,6 +8,7 @@ import { taskTimeRange } from '../task-summary/time.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 import { listTasksSchema, listTurnsSchema } from '../short-memory/protocol.ts';
 import type { ListTasks, ListTurns } from '../short-memory/protocol.ts';
+import { diarySchema } from '../short-memory/protocol.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 function bounded<T>(rows: T[], limit: number) {
@@ -31,6 +32,7 @@ export function createCatalog(db: Database) {
     const vars: Record<string, unknown> = { count: q.limit + 1 };
     for (const field of ['sessionId', 'source', 'project'] as const)
       if (q[field] !== undefined) { conditions.push(field + ' = $' + field); vars[field] = q[field]; }
+    if (q.unknownTime) conditions.push('(timestamp = NULL OR timestamp = NONE)');
     if (q.from || q.to) conditions.push('timestamp != NULL AND timestamp != NONE');
     if (q.from) { conditions.push('timestamp >= $from'); vars.from = q.from; }
     if (q.to) { conditions.push('timestamp < $to'); vars.to = q.to; }
@@ -66,26 +68,64 @@ export function createCatalog(db: Database) {
     })) }));
   }
 
-  /** @summary Read the entire day, bounded by response bytes, never silently truncate it. */
-  async function dayTurns(from: string, to: string) {
-    const records: StoredTurn[] = [];
+  /** @summary Load date-range source metadata, without fetching compressed-day TSP prose. */
+  async function rangeOrigins(from: string, to: string) {
+    const origins: {turnId:string;timestamp:string}[] = [];
     let bytes = 0, cursor: string | undefined;
     while (true) {
-      const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE timestamp != NULL AND timestamp != NONE AND timestamp >= $from AND timestamp < $to' +
-        (cursor ? ' AND orderKey > $cursorAfter' : '') + ' ORDER BY orderKey ASC LIMIT 20;',
+      const rows = await db.rows('SELECT turnId, timestamp FROM tsp WHERE timestamp != NULL AND timestamp != NONE AND timestamp >= $from AND timestamp < $to' +
+        (cursor ? ' AND orderKey > $cursorAfter' : '') + ' ORDER BY orderKey ASC LIMIT 1000;',
         { from, to, ...(cursor ? { cursorAfter: cursor } : {}) });
+      for (const row of rows) {
+        const origin = originSchema.parse(row);
+        if (origin.timestamp === null) throw new Error('Unexpected undated source in dated range.');
+        bytes += Buffer.byteLength(JSON.stringify(origin));
+        if (bytes > maxBytes) throw new FileError(413, 'Date-range source index exceeds 4 MiB; read fewer days.');
+        origins.push({turnId:origin.turnId,timestamp:origin.timestamp});
+      }
+      if (rows.length < 1000) break;
+      cursor = orderKey(origins.at(-1)!.turnId);
+    }
+    return origins;
+  }
+
+  /** @summary Fetch original prose only for sources selected by the daily read. */
+  async function turnsByIds(turnIds: string[]) {
+    const records: StoredTurn[] = [];
+    let bytes = 0;
+    for (const ids of batches(turnIds, 20)) {
+      const rows = await db.rows('SELECT ' + turnFields + ' FROM tsp WHERE orderKey IN $keys;', {keys:ids.map(orderKey)});
       for (const row of rows) {
         const turn = decodeTurn(row);
         bytes += Buffer.byteLength(JSON.stringify(turn));
-        if (bytes > maxBytes) throw new FileError(413, 'Daily TSP data exceeds 4 MiB; use get_tsp with time filters and pagination.');
+        if (bytes > maxBytes) throw new FileError(413, 'Raw TSP data exceeds 4 MiB; read fewer days or page get_tsp.');
         records.push(turn);
       }
-      if (rows.length < 20) break;
-      cursor = orderKey(records.at(-1)!.turnId);
     }
-    return records.sort((a, b) => (a.timestamp ?? '').localeCompare(b.timestamp ?? '') || orderKey(a.turnId).localeCompare(orderKey(b.turnId)));
+    return records.sort((a,b)=>(a.timestamp ?? '').localeCompare(b.timestamp ?? '') || orderKey(a.turnId).localeCompare(orderKey(b.turnId)));
   }
-  /** @summary Link Tasks to days with actual source events, not dates in gaps of their span. */
+
+  /** @summary Fetch the selected existing diaries in bounded batches. */
+  async function diariesForDates(dates: string[]) {
+    const diaries = [];
+    let bytes = 0;
+    for (const group of batches(dates, 20)) {
+      const rows = await db.rows('SELECT date, summary FROM diary WHERE date IN $dates;', {dates:group});
+      for (const row of rows) {
+        const diary = diarySchema.parse(row);
+        bytes += Buffer.byteLength(JSON.stringify(diary));
+        if (bytes > maxBytes) throw new FileError(413, 'Diary data exceeds 4 MiB; read fewer days.');
+        diaries.push(diary);
+      }
+    }
+    return diaries;
+  }
+
+  async function hasUndated() {
+    return (await db.rows('SELECT turnId FROM tsp WHERE timestamp = NULL OR timestamp = NONE LIMIT 1;')).length > 0;
+  }
+
+  /** @summary Resolve matching Tasks once for the selected range, retaining their source IDs for day mapping. */
   async function tasksForTurns(turnIds: string[]) {
     const tasks = new Map<string, TaskSummary>();
     for (const ids of batches(turnIds, 100)) {
@@ -95,9 +135,10 @@ export function createCatalog(db: Database) {
         tasks.set(task.taskId, task);
       }
     }
-    return (await withTimeRanges([...tasks.values()])).map(({ taskId, timeRange }) => ({ taskId, timeRange }))
-      .sort((a, b) => a.taskId.localeCompare(b.taskId));
+    return (await withTimeRanges([...tasks.values()])).map(task => ({
+      taskId:task.taskId,timeRange:task.timeRange,turnIds:taskRefs(task),
+    })).sort((a,b)=>a.taskId.localeCompare(b.taskId));
   }
-  return { listTurns, listTasks, dayTurns, tasksForTurns };
+  return { listTurns, listTasks, rangeOrigins, turnsByIds, diariesForDates, hasUndated, tasksForTurns };
 }
 export type Catalog = ReturnType<typeof createCatalog>;

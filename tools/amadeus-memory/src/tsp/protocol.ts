@@ -44,13 +44,15 @@ export const migrationRecordSchema = z.union([
 export const metadataQuerySchema = z.object({
   source: source.optional(),
   project: project.optional(),
+  unknownTime: z.literal(true).optional(),
   from: timestamp.optional(),
   to: timestamp.optional(),
   beforeTurnId: turnIdSchema.optional(),
   limit,
 }).strict().refine(q =>
-  q.source !== undefined || q.project !== undefined || q.from !== undefined || q.to !== undefined,
+  q.source !== undefined || q.project !== undefined || q.from !== undefined || q.to !== undefined || q.unknownTime === true,
   'Expected at least one metadata filter.')
+  .refine(q => !q.unknownTime || (!q.from && !q.to), 'Unknown time cannot be combined with time bounds.')
   .refine(q => !q.from || !q.to || Date.parse(q.from) < Date.parse(q.to),
     'Expected from before to.');
 

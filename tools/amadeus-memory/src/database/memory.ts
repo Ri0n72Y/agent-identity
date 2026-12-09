@@ -80,6 +80,8 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
         const previous = await bySession(original.sessionId, original.turn);
         if (previous?.source && original.source && previous.source !== original.source)
           throw new FileError(409, 'Source conflicts with the existing Turn; use a distinct Session ID.');
+        if (!previous && !original.timestamp)
+          throw new FileError(400, 'New TSP requires the actual event timestamp; use the offline importer for undated historical records.');
         // Reserve before the write: an uncertain outcome must never reuse an ID.
         const turnId = previous?.turnId ?? (last = nextTurnId(last)).toString();
         const record: StoredTurn = {
@@ -121,6 +123,7 @@ export async function createDatabaseMemory(db: Database): Promise<{ tsp: TspServ
       } else {
         if (q.source !== undefined) { conditions.push('source = $source'); vars.source = q.source; }
         if (q.project !== undefined) { conditions.push('project = $project'); vars.project = q.project; }
+        if (q.unknownTime) conditions.push('(timestamp = NULL OR timestamp = NONE)');
         if (q.from !== undefined || q.to !== undefined) conditions.push('timestamp != NULL AND timestamp != NONE');
         if (q.from !== undefined) { conditions.push('timestamp >= $from'); vars.from = q.from; }
         if (q.to !== undefined) { conditions.push('timestamp < $to'); vars.to = q.to; }

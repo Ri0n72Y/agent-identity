@@ -195,6 +195,7 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
           if (before !== undefined && BigInt(id) >= before) return false;
           if (query.source !== undefined && entry.source !== query.source) return false;
           if (query.project !== undefined && entry.project !== query.project) return false;
+          if (query.unknownTime) return entry.timestamp === null;
           if (from === undefined && to === undefined) return true;
           if (entry.timestamp === null) return false;
           const time = Date.parse(entry.timestamp);

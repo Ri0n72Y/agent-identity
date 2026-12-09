@@ -10,10 +10,11 @@ export const entrySchema = z.discriminatedUnion('type', [
 export const daySchema = z.iso.date().refine(day => day >= '0001-01-01' && day < '9999-12-31');
 const view = z.enum(['project', 'time']).optional();
 const raw = z.boolean().optional();
+const format = z.enum(['markdown', 'json']).optional();
 export const getShortMemorySchema = z.union([
-  z.object({ view, raw }).strict(),
-  z.object({ date: daySchema, view, raw }).strict(),
-  z.object({ from: daySchema, to: daySchema, view, raw }).strict()
+  z.object({ view, raw, format }).strict(),
+  z.object({ date: daySchema, view, raw, format }).strict(),
+  z.object({ from: daySchema, to: daySchema, view, raw, format }).strict()
     .refine(q => q.from <= q.to, 'Expected from on or before to.'),
 ]);
 export const diarySchema = z.object({
@@ -29,9 +30,10 @@ const label = (max: number) => z.string().min(1).max(max).refine(s => s.trim() =
 const date = z.iso.datetime({ offset: true }).refine(s => Number.isFinite(Date.parse(s))).transform(s => new Date(s).toISOString());
 export const listTurnsSchema = z.object({
   sessionId: label(120).optional(), source: label(64).optional(), project: label(256).optional(),
-  from: date.optional(), to: date.optional(), beforeTurnId: turnIdSchema.optional(),
+  unknownTime: z.literal(true).optional(), from: date.optional(), to: date.optional(), beforeTurnId: turnIdSchema.optional(),
   limit: z.number().int().min(1).max(20).default(10),
-}).strict().refine(q => !q.from || !q.to || q.from < q.to, 'Expected from before to.');
+}).strict().refine(q => !q.unknownTime || (!q.from && !q.to), 'Unknown time cannot be combined with time bounds.')
+  .refine(q => !q.from || !q.to || q.from < q.to, 'Expected from before to.');
 export type MemoryRef = z.infer<typeof entrySchema>;
 export type GetShortMemory = z.infer<typeof getShortMemorySchema>;
 export type ListTasks = z.infer<typeof listTasksSchema>;
