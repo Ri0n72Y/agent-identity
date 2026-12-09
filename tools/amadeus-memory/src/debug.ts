@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Context,LoggerLevel } from '@deepseek-ai/cordis';
+import { Context,Logger,LoggerLevel } from '@deepseek-ai/cordis';
+import { visibleLogArgs } from './runtime/log-view.ts';
 import type { Message } from '@deepseek-ai/cordis';
 
 type DebugFields=Record<string,string|number|boolean|null|undefined>;
@@ -61,8 +62,14 @@ export function configureLogger(ctx:Context) {
   ctx.logger.exporter({
     levels:{default:LoggerLevel.DEBUG},
     export:message=>{
-      // Logging must not throw into Cordis' lifecycle/error handling.
-      try {console.log(JSON.stringify(transportMessage(message)));} catch {console.error('Log serialization failed.');}
+      // A console is another presentation sink, not the structured wire API.
+      // Use the framework formatter and explicit UTC, without opaque IDs.
+      try {
+        const entry=transportMessage(message);
+        const time=new Date(entry.ts).toISOString().replace('T',' ').replace('Z',' UTC');
+        const body=Logger.format({colors:false,export:()=>{}},{...entry,args:visibleLogArgs(entry.args)});
+        console.log(time+' '+entry.type.toUpperCase()+' '+entry.name+' '+body);
+      } catch {console.error('Log formatting failed.');}
     },
   });
 }

@@ -22,7 +22,7 @@ Cordis is the substrate. The single executable `src/start.ts` loads the complete
 
 TSP, Task, Short Memory and Diagnostics have Host and Client faces together under `src/plugins/<feature>/index.ts` and `client/index.ts`; shared presentation and domain helpers remain ordinary modules. Inject, provide and effect are native Cordis APIs. HTTP intentionally uses root ctx.get for active handler lookup instead of injecting reloadable handlers; it does not rebind sockets. Accepted requests capture their previous handler and plain service functions. Database, writer, auth, configuration, diagnostics, HTTP and the live trigger remain process-lifetime plugins. Shutdown stops live first, drains HTTP second and disposes the root fiber last.
 
-Diagnostics uses the built-in bounded Cordis logger buffer and exporters, with structured field projection and credential redaction for /logs. Browser formatting uses Logger.format. Do not add another buffer or parser.
+Diagnostics uses the built-in bounded Cordis logger buffer and exporters, with structured field projection and credential redaction for /logs. Browser and console formatting use Logger.format with readable timestamps and a shared presentation-only opaque-ID filter; /logs retains its native cursor and correlation fields. Do not add another buffer or parser.
 
 ## Why Host uses built entries
 
@@ -58,7 +58,7 @@ The script compares package/lock/workspace/launcher hashes against the live cont
 
 ```sh
 docker compose -p amadeus-memory logs --no-log-prefix --tail=80 memory |
-  grep -F '"name":"amadeus-live"'
+  grep -F 'amadeus-live live.'
 ```
 
 A signal is not a success acknowledgement. The live plugin reads the completed Host manifest, rejects changes to the static standalone hash, and compares the desired entry URLs with actual Loader entries. It imports and validates every changed module before removing any old entry. It waits for native teardown before creating replacements and for native dependency cascades to settle. Previously failed fibers retry via native fiber.update(fiber.rawConfig,true). Import failure leaves running entries untouched; activation failure is not rolled back and the affected handler returns 503 until corrected. An unrelated healthy handler and accepted requests keep running. No globally atomic or zero-downtime guarantee. New builds and reverts use immutable URLs, so retry does not need Node cache eviction. Busy signals are rejected; invoke again after completion. Use live.reload.complete, live.unchanged, live.restart_required or live.reload_failed to determine the outcome. A failed import or build never warrants creating synthetic records in production.

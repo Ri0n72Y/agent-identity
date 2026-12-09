@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Logger } from '@deepseek-ai/cordis';
+import { visibleLogArgs } from '../../../runtime/log-view.ts';
 import type { getDebugLogs } from '../../../debug.ts';
 import { Badge, IconButton, Card, CardContent, CardHeader, CardTitle } from '../../../admin/ui/components.tsx';
 
@@ -19,12 +20,7 @@ const localTime = new Intl.DateTimeFormat(undefined, {
 /** @summary Format native Cordis messages only at the presentation boundary. */
 function format(entry:LogEntry) {
   const tone={error:'31',warn:'33',info:'32',debug:'36'}[entry.type];
-  // The wire cursor and correlation fields remain intact; hide opaque IDs only
-  // in the human-facing terminal projection.
-  const args=entry.args.map(arg=>arg && typeof arg==='object' && !Array.isArray(arg)
-    ? Object.fromEntries(Object.entries(arg).filter(([key])=>!(/^(id|sn)$/i.test(key)||/(Id|ID)$/.test(key))))
-    : arg);
-  const body=Logger.format({colors:false,export:()=>{}},{...entry,args});
+  const body=Logger.format({colors:false,export:()=>{}},{...entry,args:visibleLogArgs(entry.args)});
   const prefix=[color('90',localTime.format(new Date(entry.ts))),color(tone,entry.type.toUpperCase().padEnd(5)),
     color(tone,entry.name)].join(' ');
   // Preserve diagnostic/code-frame line breaks, but never pass through control escapes.

@@ -3,7 +3,6 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
 import { clsx as cn } from 'clsx';
-import { XIcon } from './icons/x.tsx';
 import { ActionIcon } from './icons/actions.tsx';
 import type { ActionIconName } from './icons/actions.tsx';
 
@@ -58,9 +57,7 @@ export function Dialog({ title, busy, onClose, children, className }: { title: s
   return <dialog ref={ref} data-slot="dialog" className={className} aria-labelledby={titleId} onCancel={event => event.preventDefault()}>
     <header data-slot="dialog-header" className="dialog-header">
       <h2 id={titleId} data-slot="dialog-title">{title}</h2>
-      <Button variant="ghost" size="icon" aria-label="关闭弹窗" title="关闭弹窗" disabled={busy} onClick={onClose}>
-        <XIcon />
-      </Button>
+      <IconButton variant="ghost" icon="cancel" label="关闭弹窗" disabled={busy} onClick={onClose}/>
     </header>
     <div data-slot="dialog-content" className="dialog-content">{children}</div>
   </dialog>;
