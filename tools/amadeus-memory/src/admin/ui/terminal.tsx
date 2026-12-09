@@ -21,8 +21,10 @@ const localTime = new Intl.DateTimeFormat(undefined, {
 function format(entry:LogEntry) {
   const tone={error:'31',warn:'33',info:'32',debug:'36'}[entry.type];
   const body=Logger.format({colors:false,export:()=>{}},entry);
-  return [color('90',localTime.format(new Date(entry.ts))),color(tone,entry.type.toUpperCase().padEnd(5)),
-    color(tone,entry.name),clean(body)].join(' ');
+  const prefix=[color('90',localTime.format(new Date(entry.ts))),color(tone,entry.type.toUpperCase().padEnd(5)),
+    color(tone,entry.name)].join(' ');
+  // Preserve diagnostic/code-frame line breaks, but never pass through control escapes.
+  return prefix+' '+body.split(/\r?\n/).map(clean).join('\r\n  ');
 }
 
 /** @summary Own xterm, resize observation and incremental log polling for this route's lifetime. */

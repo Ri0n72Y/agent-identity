@@ -3,14 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp,writeFile,rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { Context,FiberState,type Fiber } from 'cordis';
 import Fs from '@cordisjs/fs';
 import NodeFs from '@cordisjs/fs-node';
 import Hmr from '@cordisjs/hmr';
 import { dispatch } from '../src/runtime/http.ts';
 import { settleReload } from '../src/plugins/live.ts';
-import { fileURLToPath } from 'node:url';
 
 function component(version:string) {
   return `export const name='test-admin';
