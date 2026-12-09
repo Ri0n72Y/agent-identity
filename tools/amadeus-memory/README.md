@@ -9,14 +9,14 @@ Private, harness-independent memory service. Node.js 26, pnpm 12.21.0, TypeScrip
 
 ## Runtime
 
-Copy compose.env.example to .env; reuse existing LOCAL_API_KEY, choose independent SURREAL_PASS and ADMIN_PASSWORD. Run from this directory:
+Copy compose.env.example to .env; reuse existing LOCAL_API_KEY, choose independent SURREAL_PASS and ADMIN_TOKEN. Run from this directory:
 
 ```sh
 docker compose config --quiet
 docker compose up -d --build --wait
 ```
 
-On the Linux server, keep the named volume on SSD-backed Docker storage, put logical exports on the mounted HDD, and use `bash ops/backup.sh /actual/hdd/mountpoint` after migration. Both containers have bounded local logs; see DEPLOYMENT.md for disk checks, restore and systemd timer examples. Use the stable production project name `amadeus-memory`; test projects use separate names and credentials. For existing memory, follow the offline import steps in DEPLOYMENT.md instead of starting a new production service before migration. Database port is not published; API/admin host loopback ports 3182/3183. API bearer auth; private panel admin / ADMIN_PASSWORD; SSH local forward for remote admin. Tunnel only the API, never admin. Do not paste credentials or expose raw logs.
+On the Linux server, keep the named volume on SSD-backed Docker storage, put logical exports on the mounted HDD, and use `bash ops/backup.sh /actual/hdd/mountpoint` after migration. Both containers have bounded local logs; see DEPLOYMENT.md for disk checks, restore and systemd timer examples. Use the stable production project name `amadeus-memory`; test projects use separate names and credentials. For existing memory, follow the offline import steps in DEPLOYMENT.md instead of starting a new production service before migration. Database port is not published; API/admin host loopback ports 3182/3183. API bearer auth; Dashboard GET /?token=... exchanges the independent ADMIN_TOKEN for a signed cookie, then redirects to /. Blank ADMIN_PUBLIC_ORIGIN keeps loopback-only access; optional configured HTTPS Dashboard hostname can use the web-managed Tunnel, separate from the existing MCP hostname. See DEPLOYMENT.md. Do not paste credentials or expose raw logs.
 
 ## Memory model
 

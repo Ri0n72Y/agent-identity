@@ -91,8 +91,15 @@ assert.equal((await call('/task/list',{limit:1,afterTaskId:tasks.nextAfterTaskId
 
 // Admin shares domain routes behind separate authentication.
 const adminOrigin = 'http://127.0.0.1:' + config.adminPort;
-const admin = createClient(adminOrigin,{Authorization:'Basic '+Buffer.from('admin:'+secret('ADMIN_PASSWORD')).toString('base64')});
-assert.equal((await createClient(adminOrigin).get('/')).status,401);
+const anonymous = createClient(adminOrigin);
+assert.equal((await anonymous.get('/')).status,401);
+const login = await anonymous.get('/', { params: {token:secret('ADMIN_TOKEN')} });
+assert.equal(login.status,303);
+assert.equal(login.headers.location,'/');
+const cookies = login.headers['set-cookie'];
+assert.ok(Array.isArray(cookies) && cookies.length === 1);
+const cookie = cookies[0].split(';')[0];
+const admin = createClient(adminOrigin,{Cookie:cookie,Origin:adminOrigin});
 assert.equal((await createClient(adminOrigin,{Host:'other.example'}).get('/')).status,403);
 assert.equal((await admin.get('/')).status,200);
 assert.equal((await admin.get('/debug')).status,200);
@@ -104,8 +111,9 @@ assert.deepEqual((await admin.post('/task/get',{taskId,includeTSP:true})).data,a
 const update = {taskId,summary:'MANUALLY EDITED',summarized:[a],new:[]};
 assert.equal((await admin.post('/task/set',update)).status,200);
 assert.equal((await call('/task/get',{taskId})).summary,'MANUALLY EDITED');
-assert.equal((await createClient(adminOrigin).post('/task/set',update)).status,401);
-assert.equal((await createClient(adminOrigin,{Authorization:'Basic '+Buffer.from('admin:'+secret('ADMIN_PASSWORD')).toString('base64'),Origin:'https://other.example'}).post('/task/set',update)).status,403);
+assert.equal((await anonymous.post('/task/set',update)).status,401);
+assert.equal((await createClient(adminOrigin,{Cookie:cookie}).post('/task/set',update)).status,403);
+assert.equal((await createClient(adminOrigin,{Cookie:cookie,Origin:'https://other.example'}).post('/task/set',update)).status,403);
 const beforeEdit = (await call('/tsp/get',{turnId:a})).records[0];
 const tspEdit = {sessionId:beforeEdit.sessionId,turn:beforeEdit.turn,summary:'TSP EDITED IN PANEL'};
 assert.equal((await admin.post('/tsp/write',tspEdit)).data.turnId,a);

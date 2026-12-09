@@ -40,7 +40,7 @@ jobs:
         run: docker compose config --quiet
         env:
           LOCAL_API_KEY: ci-local-api-key
-          ADMIN_PASSWORD: ci-admin-password
+          ADMIN_TOKEN: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           SURREAL_USER: root
           SURREAL_PASS: ci-surreal-password
       - name: Validate backup script syntax

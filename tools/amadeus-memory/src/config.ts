@@ -62,3 +62,12 @@ export function readRuntimeConfig() {
   if (host !== '127.0.0.1' && host !== '0.0.0.0') throw new Error('Invalid BIND_HOST.');
   return { port, adminPort, host, key: secret('LOCAL_API_KEY') };
 }
+
+/** @summary Read the independent dashboard token and optional canonical public origin. */
+export function readAdminConfig() {
+  const token = secret('ADMIN_TOKEN');
+  if (!/^[0-9a-f]{64}$/.test(token) || token === secret('LOCAL_API_KEY'))
+    throw new Error('ADMIN_TOKEN must be an independent 64-character lowercase hexadecimal secret.');
+  const publicOrigin = process.env.ADMIN_PUBLIC_ORIGIN || undefined;
+  return { token, publicOrigin };
+}

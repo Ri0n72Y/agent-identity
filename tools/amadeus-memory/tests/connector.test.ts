@@ -162,9 +162,28 @@ test('local admin serves real terminal assets and incremental logs without expos
   const { post } = await fixture(t);
   const port = 3183;
   const host = '127.0.0.1:' + port;
-  const admin = await createAdminApp(port);
-  const local = (path: string, headers: Record<string, string> = {}) =>
+  const token = 'a'.repeat(64);
+  const admin = await createAdminApp(port, {token});
+  const request = (path: string, headers: Record<string, string> = {}) =>
     admin.request('http://' + host + path, { headers: { Host: host, ...headers } });
+  const unauthorized = await request('/');
+  assert.equal(unauthorized.status, 401);
+  assert.equal(await unauthorized.text(), 'Unauthorized');
+  assert.equal((await request('/memory.js')).status,401);
+  assert.equal((await request('/logs')).status,401);
+  assert.equal((await request('/?token=wrong')).status,401);
+  assert.equal((await request('/debug?token='+token)).status,401);
+  const login = await request('/?token='+token);
+  assert.equal(login.status,303);
+  assert.equal(login.headers.get('Location'),'/');
+  assert.equal(login.headers.get('Referrer-Policy'),'no-referrer');
+  const signed = login.headers.get('Set-Cookie')!;
+  assert.match(signed,/HttpOnly/i);
+  assert.match(signed,/SameSite=Strict/i);
+  assert.doesNotMatch(signed,/; Secure/i);
+  assert.ok(!signed.includes(token));
+  const local = (path: string, headers: Record<string, string> = {}) =>
+    request(path, {Cookie:signed.split(';')[0], ...headers});
   assert.equal((await local('/')).status, 200);
   assert.equal((await local('/debug')).status, 200);
   assert.equal((await local('/memory.js')).status, 200);
@@ -182,6 +201,40 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal((await post('/logs', {})).status, 404);
   assert.equal((await local('/tsp/get')).status, 404);
   assert.equal((await local('/dist/runtime/connector.env')).status, 404);
+});
+
+test('Public dashboard requires its exact HTTPS origin and an unexpired signed cookie', async () => {
+  const port = 3183;
+  const token = 'b'.repeat(64);
+  const publicOrigin = 'https://memory.example.com';
+  const host = new URL(publicOrigin).host;
+  const admin = await createAdminApp(port,{token,publicOrigin});
+  const request = (path:string, headers:Record<string,string> = {}, method='GET') =>
+    admin.request('http://127.0.0.1:'+port+path,{method,headers:{Host:host,'X-Forwarded-Proto':'https',...headers}});
+  const login = await request('/?token='+token);
+  assert.equal(login.status,303);
+  assert.equal(login.headers.get('Location'),'/');
+  assert.equal(login.headers.get('Cache-Control'),'no-store');
+  const signed = login.headers.get('Set-Cookie')!;
+  assert.match(signed,/^__Host-amadeus_admin=/);
+  assert.match(signed,/; Secure/i);
+  assert.match(signed,/; HttpOnly/i);
+  assert.doesNotMatch(signed,/; Domain=/i);
+  const Cookie = signed.split(';')[0];
+  assert.equal((await request('/debug',{Cookie})).status,200);
+  assert.equal((await request('/logs',{Cookie:Cookie+'x'})).status,401);
+  assert.equal((await request('/?token='+token,{Host:'mcp.example.com'})).status,403);
+  assert.equal((await request('/?token='+token,{'X-Forwarded-Proto':'http'})).status,403);
+  assert.equal((await request('/logs',{Cookie,Origin:'https://mcp.example.com'})).status,403);
+  assert.equal((await request('/logs',{Cookie,'Sec-Fetch-Site':'same-site'})).status,403);
+  assert.equal((await request('/task/set',{Cookie},'POST')).status,403);
+  const { generateSignedCookie } = await import('hono/cookie');
+  const expired = await generateSignedCookie('__Host-amadeus_admin',publicOrigin+'|1',token,{secure:true,path:'/'});
+  assert.equal((await request('/logs',{Cookie:expired.split(';')[0]})).status,401);
+  const wrongOrigin = await generateSignedCookie('__Host-amadeus_admin','http://127.0.0.1:3183|'+(Math.floor(Date.now()/1000)+60),token,{secure:true,path:'/'});
+  assert.equal((await request('/logs',{Cookie:wrongOrigin.split(';')[0]})).status,401);
+  const rotated = await createAdminApp(port,{token:'c'.repeat(64),publicOrigin});
+  assert.equal((await rotated.request('http://127.0.0.1:'+port+'/logs',{headers:{Host:host,'X-Forwarded-Proto':'https',Cookie}})).status,401);
 });
 
 test('Legacy TSPs receive stable Snowflake IDs, preserve text, and survive restart and concurrent writes', async t => {
