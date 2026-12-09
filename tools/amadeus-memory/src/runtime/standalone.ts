@@ -13,6 +13,9 @@ import { reconcileEntries } from './host-reload.ts';
 /** Single composition root; no domain state or listener ownership here. */
 export async function start(build:HostBuild) {
   const ctx=new Context();
+  // Loader services trace ctx to their caller. Set the base on the root so
+  // direct imports and imports from any descendant share the same anchor.
+  ctx.baseUrl=hostDir.href;
   const live=process.env.MEMORY_LIVE==='1';
   let listener:Fiber|undefined,trigger:Fiber|undefined;
   async function active(fiber:Fiber & PromiseLike<Fiber>) {
@@ -27,7 +30,7 @@ export async function start(build:HostBuild) {
   }
   try {
     await active(ctx.plugin(diagnostics));
-    await active(ctx.plugin(Loader,{baseUrl:hostDir.href}));
+    await active(ctx.plugin(Loader));
     await active(ctx.plugin(config));
     await active(ctx.plugin(database));
     await active(ctx.plugin(writer));

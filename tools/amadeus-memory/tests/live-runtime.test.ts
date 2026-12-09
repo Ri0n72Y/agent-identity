@@ -38,6 +38,7 @@ test('completed Host build exposes the standalone entry and native Loader plugin
 test('Host replacement preserves accepted requests and stable providers, aborts invalid imports and recovers failed consumers',{timeout:30000},async()=>{
   const dir=await mkdtemp(join(tmpdir(),'amadeus-live-'));
   const ctx=new Context();
+  ctx.baseUrl=pathToFileURL(dir+'/').href;
   const hold=Promise.withResolvers<void>(),entered=Promise.withResolvers<void>();
   let oldRequest:Promise<Response>|undefined;
   let consumer:Fiber|undefined;
@@ -47,7 +48,7 @@ test('Host replacement preserves accepted requests and stable providers, aborts 
     return {admin:'./'+file};
   }
   try {
-    await ctx.plugin(Loader,{baseUrl:pathToFileURL(dir+'/').href});
+    await ctx.plugin(Loader);
     const host=await ctx.plugin({name:'test-host',apply(ctx:Context){
       ctx.provide('amadeusLiveTestGate',{hold:hold.promise,entered:()=>entered.resolve()});
       ctx.provide('amadeusApi',{fetch:()=>new Response('unchanged API')});
