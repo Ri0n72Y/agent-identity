@@ -348,6 +348,8 @@ test('TSP metadata survives old writes and restart, supports filtered recovery, 
   assert.equal(page.records[0].turnId, unknownId);
   assert.equal(page.records[0].timestamp, null);
   assert.equal(page.nextBeforeTurnId, unknownId);
+  assert.deepEqual((await call('/tsp/get', {unknownTime:true,project:'Amadeus'})).records.map((r:{turnId:string})=>r.turnId),[unknownId]);
+  assert.equal((await post('/tsp/get',{unknownTime:true,from:metadata.timestamp})).status,400);
   const older = await call('/tsp/get', { project: 'Amadeus', beforeTurnId: page.nextBeforeTurnId, limit: 2 });
   assert.deepEqual(older.records.map((r: { turnId: string }) => r.turnId), [id, secondId]);
   assert.equal(older.nextBeforeTurnId, null);

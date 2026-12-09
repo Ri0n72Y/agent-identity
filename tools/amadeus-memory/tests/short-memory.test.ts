@@ -26,11 +26,13 @@ test('Task span follows its known source event times and leaves missing times un
   assert.deepEqual(taskTimeRange([null]),{start:null,end:null,unknownCount:1});
 });
 test('Rendering a raw day keeps every TSP even with Task references; diary prose is unchanged', () => {
-  const days:DayMemory[]=[{date:'2026-12-08',kind:'diary',summary:'My diary',records:[],tasks:[],needsDiary:false},
+  const days:DayMemory[]=[{date:'2026-12-08',kind:'diary',summary:'My diary',records:[],tasks:[{taskId:'00000000-0000-4000-8000-000000000002',timeRange:{start:null,end:null,unknownCount:1}}],needsDiary:false},
     {date:'2026-12-09',kind:'raw',summary:null,records:[{sessionId:'test',turn:1,turnId:'4194304',summary:'RAW EXPERIENCE',source:'test',project:'Project',timestamp:'2026-12-09T00:00:00.000Z'}],
       tasks:[{taskId:'00000000-0000-4000-8000-000000000001',timeRange:{start:null,end:null,unknownCount:1}}],needsDiary:true}];
-  const output=renderShortMemory(days,'project');
+  const output=renderShortMemory(days,'project',true);
   assert.match(output,/My diary/);
+  assert.match(output,/00000000-0000-4000-8000-000000000002/);
+  assert.match(output,/unknownTime:true/);
   assert.match(output,/RAW EXPERIENCE/);
   assert.match(output,/set_diary/);
   assert.match(output,/00000000-0000-4000-8000-000000000001/);
