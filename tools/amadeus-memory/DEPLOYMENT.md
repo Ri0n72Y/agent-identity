@@ -165,7 +165,7 @@ The override adds only the explicit LAN IP:3183 mapping; the original loopback m
 
 ### Upgrade Task write-time association and retire the TSP project label
 
-Export the live database to the mounted backup disk with `bash ops/backup.sh /actual/hdd/mountpoint` before upgrading. Startup removes the obsolete `tsp_project` index and unsets the historical `project` field, preserving the Turn IDs, prose, creation/revision times and Task references. Do not infer new Project membership from those labels. This migration runs during initialization: rebuild and restart Memory with the existing database volume, then publish the new nine-tool Sites contract. Do not use a Host-only hot reload for this schema and API change. Preserve the export for recovery; validate the migration and transactional association on a disposable database before production upgrade.
+Export the live database to the mounted backup disk with `bash ops/backup.sh /actual/hdd/mountpoint` before upgrading. Startup removes the obsolete `tsp_project` index and unsets the historical `project` field, preserving the Turn IDs, prose, creation/revision times and Task references. Do not infer new Project membership from those labels. This migration runs during initialization: rebuild and restart Memory with the existing database volume, then publish the new nine-tool Sites contract. Do not use a Host-only hot reload for this schema and API change. Preserve the export for recovery; validate the migration, transactional association/rollback and compression preserving later appends on a disposable database before production upgrade.
 
 ### Upgrade existing rolling memory to daily diaries
 

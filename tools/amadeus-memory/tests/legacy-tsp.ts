@@ -3,7 +3,8 @@ import type { DebugLog } from '../src/debug.ts';
 import { FileError } from '../src/filesystem/types.ts';
 import type { FileSystemService } from '../src/filesystem/types.ts';
 import { getSchema, migrationRecordSchema, recordSchema, identifiedRecordSchema, unknownMetadata, maxTspSummaryBytes } from '../src/tsp/protocol.ts';
-import type { GetTsp, StoredTurn, TurnMetadata } from '../src/tsp/protocol.ts';
+import type { GetTsp, StoredTurn, TurnMetadata, TurnSummaryRecord } from '../src/tsp/protocol.ts';
+import type { TspPage } from '../src/tsp/service.ts';
 import { nextTurnId } from '../src/tsp/identity.ts';
 import { buildTurn, eventTime, normalizeIdentifiedTurn } from '../src/tsp/time.ts';
 
@@ -11,8 +12,6 @@ const directory = 'tsp/turn-summary';
 const MAX_RECORD_BYTES = 1024 * 1024;
 const MAX_PAGE_BYTES = 4 * MAX_RECORD_BYTES;
 
-import type { TspPage } from '../src/tsp/service.ts';
-import type { TurnSummaryRecord } from '../src/tsp/protocol.ts';
 
 interface LegacyTspService {
   write(record:TurnSummaryRecord,log?:DebugLog):Promise<string>;
