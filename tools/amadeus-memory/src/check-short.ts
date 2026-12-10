@@ -5,6 +5,7 @@ import { createClient } from './client.ts';
 import { dayKey, shiftDay, dayStart } from './short-memory/dates.ts';
 import { createDatabase } from './database/surreal.ts';
 import { importTurn } from './database/memory.ts';
+import { initializeDatabase } from './database/initialize.ts';
 import { normalizeIdentifiedTurn } from './tsp/time.ts';
 import { readDatabaseConfig } from './config.ts';
 
@@ -71,6 +72,14 @@ await call('/tsp/get',{project:'obsolete'},400);
 await call('/short-memory/get',{view:'project'},400);
 const legacyId=legacy.turnId;
 assert.deepEqual((await call('/tsp/get',{turnId:legacyId})).records,[legacyStored]);
+// Exercise the actual upgrade on disposable records; retain all other fields.
+const beforeUpgrade=(await call('/tsp/get',{turnId:a})).records[0];
+await db.query('UPDATE type::record("tsp", $id) SET project = $label RETURN NONE;', {id:a,label:'obsolete'});
+await db.query('DEFINE INDEX IF NOT EXISTS tsp_project ON TABLE tsp FIELDS project, orderKey;');
+await initializeDatabase(db);
+const upgraded=await db.rows('SELECT * FROM type::record("tsp", $id);',{id:a});
+assert.equal('project' in (upgraded[0] as object),false);
+assert.deepEqual((await call('/tsp/get',{turnId:a})).records,[beforeUpgrade]);
 assert.deepEqual((await call('/tsp/get',{from:legacyStored.createdAt,to:new Date(Date.parse(legacyStored.createdAt)+1).toISOString()})).records,[legacyStored]);
 const taskId = (await call('/task/set', { summary: null, summarized: [], new: [a] })).taskId;
 assert.deepEqual((await call('/task/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a]);
