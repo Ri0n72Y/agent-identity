@@ -39,7 +39,8 @@ agent-identity/
 │       ├── react-component-coding/
 │       ├── react-component-review/
 │       ├── skill-authoring/
-│       └── systematic-pipeline-debugging/
+│       ├── systematic-pipeline-debugging/
+│       └── tsp/
 ├── docs/
 │   ├── memory-model.md
 │   ├── memory-workflow.md
@@ -91,6 +92,8 @@ The canonical, human-authored [Core v1.0.3](core/CORE.md) defines the universal 
 `.agents/skills/effective-testing/SKILL.md` guides test design, writing, review, simplification, and verification through behavior contracts, risk, fidelity, maintainability, and test lifecycle.
 
 `.agents/skills/project-team/SKILL.md` coordinates an evolving team of persistent ChatGPT Project conversations, using project artifacts and GitHub rather than a custom team runtime.
+
+`.agents/skills/tsp/SKILL.md` establishes a first TSP writing habit for an agent with no TSP history; its fictional contrasting examples are bootstrap guidance, not memories. Established agents do not need to reload it on new sessions.
 
 The broader skill-design rationale lives in [design-rationale.md](.agents/skills/skill-authoring/references/design-rationale.md), with comparative research and dogfooding evidence in [research-history.md](.agents/skills/skill-authoring/references/research-history.md).
 
