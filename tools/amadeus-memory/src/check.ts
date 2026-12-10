@@ -8,7 +8,7 @@ import { packageRoot } from './runtime/paths.ts';
 
 async function check() {
   assert.deepEqual(process.argv.slice(2), ['--disposable'], 'Run only with the disposable acceptance command.');
-  assert.equal(process.env.MEMORY_DISPOSABLE, 'true', 'Use compose.acceptance.yaml; production is not a test target.');
+  assert.equal(process.env.MEMORY_ENV, 'test', 'Use the isolated .env.test environment; production is not a test target.');
   const config = readRuntimeConfig();
   const origin = 'http://127.0.0.1:' + config.port;
   const auth = { Authorization: 'Bearer ' + config.key };

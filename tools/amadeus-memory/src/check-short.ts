@@ -10,7 +10,7 @@ import { normalizeIdentifiedTurn } from './tsp/time.ts';
 import { readDatabaseConfig } from './config.ts';
 
 // This acceptance writes TSPs, Tasks and diaries. NEVER run on a real memory database.
-assert.equal(process.env.MEMORY_DISPOSABLE, 'true', 'Use compose.acceptance.yaml; production is not a test target.');
+assert.equal(process.env.MEMORY_ENV, 'test', 'Use the isolated .env.test environment; production is not a test target.');
 const args=process.argv.slice(2);
 const verifyDate=args[0]==='--verify-diary' && args.length===2 ? args[1] : undefined;
 if(!verifyDate) assert.deepEqual(args, ['--disposable'], 'Run only on a fresh disposable Compose instance.');
@@ -293,4 +293,4 @@ assert.equal((await createClient(adminOrigin).post('/tsp/write',tspEdit)).status
 assert.equal((await client.post('/memory/tsp/list',{})).status,404);
 assert.equal((await anonymous.post('/diary/set',{date:yesterday,summary:'UNAUTHORIZED'})).status,401);
 console.log('PASS: daily diary replacement, raw/range reads, Task time mapping, shared private panel operations.');
-console.log('Restart verification: node src/check-short.ts --verify-diary '+yesterday+' (current launch token on stdin)');
+console.log('Restart verification: node dist/node/src/check-short.js --verify-diary '+yesterday+' (current launch token on stdin)');

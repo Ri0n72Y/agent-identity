@@ -1,7 +1,0 @@
-services:
-  memory:
-    environment:
-      MEMORY_DISPOSABLE: "true"
-      ADMIN_PUBLIC_ORIGIN: ""
-      ADMIN_LAN_IP: ""
-    ports: !reset []
