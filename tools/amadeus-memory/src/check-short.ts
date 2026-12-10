@@ -167,6 +167,13 @@ assert.equal((await admin.get('/debug')).status,200);
 assert.equal((await admin.get('/tsp?project=Test+A')).status,200);
 assert.equal((await admin.get('/task')).status,200);
 assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).data.records[0].turnId,b);
+// All distinct labels, independent of page limits and current filters.
+// Multiple records have Test A; older records include null metadata.
+const filters=await admin.post('/memory/tsp/filters',{});
+assert.equal(filters.status,200);
+assert.deepEqual(filters.data,{project:['Test A','Test B'],source:[]});
+assert.equal((await anonymous.post('/memory/tsp/filters',{})).status,401);
+assert.equal((await client.post('/memory/tsp/filters',{})).status,404);
 // Reproduce historical rows whose valid time is not stored in canonical ISO
 // spelling. This script is restricted to an initially empty disposable DB.
 const equivalentTime=dayStart(yesterday,config.memoryTimeZone).replace('.000Z','+00:00');

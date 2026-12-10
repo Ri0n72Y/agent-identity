@@ -43,7 +43,7 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
     if (error instanceof HTTPException) return error.getResponse();
     // Keep diagnostics useful without logging request bodies, credentials or raw exceptions.
     const path=['/','/short','/task','/tsp','/debug','/client-plugins','/logs',
-      '/memory/tsp/list','/tsp/get','/tsp/write','/task/list','/task/get','/task/set',
+      '/memory/tsp/list','/memory/tsp/filters','/tsp/get','/tsp/write','/task/list','/task/get','/task/set',
       '/short-memory/get','/diary/set'].includes(c.req.path)?c.req.path:
       c.req.path.startsWith('/assets/')?'/assets/:name':'<unmatched>';
     diagnostics.debug('admin.request_failed', { method:c.req.method,path,status:500,
@@ -90,6 +90,7 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
     return c.json(diagnostics.getDebugLogs(c.req.query('instance'), after));
   });
   if (memory) {
+    app.post('/memory/tsp/filters', async c => c.json(await memory.catalog.turnFilters()));
     app.post('/memory/tsp/list', zValidator('json', listTurnsSchema), async c => c.json(await memory.catalog.listTurns(c.req.valid('json'))));
     app.route('/', createTspRoutes(memory.tsp,diagnostics.debug));
     app.route('/', createMemoryRoutes(memory.tasks, { short: memory.short, catalog: memory.catalog },diagnostics.debug));

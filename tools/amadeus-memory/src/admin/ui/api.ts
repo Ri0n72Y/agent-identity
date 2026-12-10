@@ -8,6 +8,7 @@ import type { GetShortMemory, ListTurns, ListTasks } from '../../short-memory/pr
 type Result<T extends (...args: never[]) => unknown> = Awaited<ReturnType<T>>;
 type Routes = {
   '/memory/tsp/list': [Partial<ListTurns>, Result<Catalog['listTurns']>];
+  '/memory/tsp/filters': [Record<string,never>, Result<Catalog['turnFilters']>];
   '/tsp/get': [{ turnId: string }, { records: StoredTurn[] }];
   '/tsp/write': [TurnSummaryRecord, { ok: true; turnId: string }];
   '/task/list': [Partial<ListTasks>, Result<Catalog['listTasks']>];

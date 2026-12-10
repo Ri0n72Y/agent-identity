@@ -27,6 +27,16 @@ const taskIndexSchema = projectedTaskSchema.pick({taskId:true,summarized:true,ne
 type TaskIndex = Pick<TaskSummary,'taskId'|'summarized'|'new'>;
 
 export function createCatalog(db: Database) {
+  /** @summary Read distinct metadata labels across all TSPs, without fetching prose. */
+  async function turnFilters() {
+    async function labels(field:'project'|'source') {
+      const rows=await db.rows('SELECT '+field+' FROM tsp WHERE '+field+' != NONE AND '+field+' != NULL GROUP BY '+field+';');
+      return rows.map(row=>storedRecordSchema.shape[field].parse((row as Record<string,unknown>)[field]))
+        .filter((value):value is string=>value!==null).sort((a,b)=>a.localeCompare(b));
+    }
+    const [project,source]=await Promise.all([labels('project'),labels('source')]);
+    return {project,source};
+  }
   async function listTurns(input: ListTurns) {
     const parsed = listTurnsSchema.safeParse(input);
     if (!parsed.success) throw new FileError(400, 'Invalid TSP list arguments.');
@@ -180,6 +190,6 @@ export function createCatalog(db: Database) {
       taskId:task.taskId,timeRange:task.timeRange,turnIds:taskRefs(task),
     })).sort((a,b)=>a.taskId.localeCompare(b.taskId));
   }
-  return { listTurns, listTasks, rangeOrigins, turnsByIds, diariesForDates, tasksForTurns };
+  return { turnFilters, listTurns, listTasks, rangeOrigins, turnsByIds, diariesForDates, tasksForTurns };
 }
 export type Catalog = ReturnType<typeof createCatalog>;
