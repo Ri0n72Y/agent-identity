@@ -166,15 +166,26 @@ assert.equal((await admin.get('/')).status,200);
 assert.equal((await admin.get('/debug')).status,200);
 assert.equal((await admin.get('/tsp?project=Test+A')).status,200);
 assert.equal((await admin.get('/task')).status,200);
-assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).data.records[0].turnId,b);
+assert.equal((await admin.post('/memory/tsp/list',{project:['Test B']})).data.records[0].turnId,b);
 // All distinct labels, independent of page limits and current filters.
 // Multiple records have Test A; older records include null metadata.
 const filters=await admin.post('/memory/tsp/filters',{});
 assert.equal(filters.status,200);
 assert.deepEqual(filters.data,{project:['Test A','Test B'],source:['Harness A','Harness B']});
-const selected=await admin.post('/memory/tsp/list',{project:'Test B',source:'Harness B'});
+const selected=await admin.post('/memory/tsp/list',{project:['Test B'],source:['Harness B']});
 assert.equal(selected.status,200);
 assert.deepEqual(selected.data.records.map((r:{turnId:string})=>r.turnId),[b]);
+const multi={project:['Test A','Test B'],source:['Harness A','Harness B'],from:first.timestamp,to:new Date(Date.parse(dayStart(yesterday,config.memoryTimeZone))+1).toISOString(),order:'asc',limit:1};
+const multiFirst=await admin.post('/memory/tsp/list',multi);
+assert.equal(multiFirst.status,200);
+assert.deepEqual(multiFirst.data.records.map((r:{turnId:string})=>r.turnId),[a]);
+const multiNext=await admin.post('/memory/tsp/list',{...multi,beforeTurnId:multiFirst.data.nextBeforeTurnId});
+assert.equal(multiNext.status,200);
+assert.deepEqual(multiNext.data.records.map((r:{turnId:string})=>r.turnId),[b]);
+assert.equal(multiNext.data.nextBeforeTurnId,null);
+assert.equal((await admin.post('/memory/tsp/list',{project:['Test A'],source:['Harness B']})).data.records.length,0);
+assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).status,400);
+assert.deepEqual((await admin.post('/memory/tsp/list',{project:[],source:[]})).data,(await admin.post('/memory/tsp/list',{})).data);
 assert.equal((await anonymous.post('/memory/tsp/filters',{})).status,401);
 assert.equal((await client.post('/memory/tsp/filters',{})).status,404);
 // Reproduce historical rows whose valid time is not stored in canonical ISO

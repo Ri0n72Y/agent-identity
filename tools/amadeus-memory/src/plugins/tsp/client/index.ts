@@ -1,3 +1,4 @@
 import Page from './page.tsx';
 import { definePage } from '../../../admin/ui/page-plugin.ts';
-export default definePage('/tsp',Page);
+import css from './filters.css?inline';
+export default definePage('/tsp',Page,css);

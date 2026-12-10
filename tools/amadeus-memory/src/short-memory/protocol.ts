@@ -33,7 +33,7 @@ const label = (max: number) => z.string().min(1).max(max).refine(s => s.trim() =
 const date = z.iso.datetime({ offset: true }).refine(s => Number.isFinite(Date.parse(s))).transform(s => new Date(s).toISOString());
 export const listTurnsSchema = z.object({
   order: sortOrder.default('desc'),
-  sessionId: label(120).optional(), source: label(64).optional(), project: label(256).optional(),
+  sessionId: label(120).optional(), source: z.array(label(64)).optional(), project: z.array(label(256)).optional(),
   from: date.optional(), to: date.optional(), beforeTurnId: turnIdSchema.optional(),
   limit: z.number().int().min(1).max(20).default(10),
 }).strict().refine(q => !q.from || !q.to || q.from < q.to, 'Expected from before to.');

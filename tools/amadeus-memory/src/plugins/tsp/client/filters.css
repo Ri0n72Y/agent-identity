@@ -1,0 +1,11 @@
+.tsp-choice-trigger { width:100%; background:var(--muted); border-color:var(--input); justify-content:space-between; padding:7px 10px; font-weight:400; }
+.tsp-choice-trigger span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tsp-choice-trigger svg { flex:none; width:16px; height:16px; }
+.tsp-choice-popover { background:var(--card); color:var(--foreground); border:1px solid var(--border); border-radius:var(--radius); padding:8px; width:min(300px,calc(100vw - 24px)); max-height: min(360px,80dvh); overflow:auto; box-shadow:0 8px 24px #0006; }
+.tsp-choice-popover:popover-open { display:flex; flex-direction:column; gap:6px; }
+@supports (position-area:bottom span-right) {
+  .tsp-choice-popover { inset:auto; margin:4px 0 0; position-area:bottom span-right; position-try-fallbacks:flip-block,flip-inline; }
+}
+.tsp-choice-list { overflow:auto; min-height:0; }
+.tsp-choice-option { display:flex; align-items:flex-start; gap:8px; padding:5px 6px; border-radius:var(--radius); cursor:pointer; overflow-wrap:anywhere; }
+.tsp-choice-option:hover { background:var(--accent); }

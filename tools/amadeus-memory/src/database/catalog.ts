@@ -43,8 +43,9 @@ export function createCatalog(db: Database) {
     const q = parsed.data;
     const conditions: string[] = [];
     const vars: Record<string, unknown> = { count: q.limit + 1 };
-    for (const field of ['sessionId', 'source', 'project'] as const)
-      if (q[field] !== undefined) { conditions.push(field + ' = $' + field); vars[field] = q[field]; }
+    if (q.sessionId !== undefined) { conditions.push('sessionId = $sessionId'); vars.sessionId=q.sessionId; }
+    for (const field of ['source','project'] as const)
+      if (q[field]?.length) { conditions.push(field + ' IN $' + field); vars[field] = q[field]; }
     if (q.from || q.to) conditions.push(timeCondition(q.from,q.to));
     if (q.from) vars.from = q.from;
     if (q.to) vars.to = q.to;
