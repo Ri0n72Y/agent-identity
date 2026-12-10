@@ -248,19 +248,39 @@ for(const order of ['asc','desc'] as const) {
 }
 assert.deepEqual((await admin.post('/short-memory/get',{date:yesterday,raw:true})).data,await call('/short-memory/get',{date:yesterday,raw:true}));
 assert.deepEqual((await admin.post('/task/get',{taskId,includeTSP:true})).data,await call('/task/get',{taskId,includeTSP:true}));
-const update = {taskId,summary:'MANUALLY EDITED',summarized:[a,b],new:[]};
+const update = {taskId,summary:'MANUALLY EDITED',summarized:[a,b]};
 assert.equal((await admin.post('/task/set',update)).status,200);
 assert.equal((await call('/task/get',{taskId})).summary,'MANUALLY EDITED');
 assert.equal((await anonymous.post('/task/set',update)).status,401);
 assert.equal((await createClient(adminOrigin,{Cookie:cookie}).post('/task/set',update)).status,403);
 assert.equal((await createClient(adminOrigin,{Cookie:cookie,Origin:'https://other.example'}).post('/task/set',update)).status,403);
-// Fresh TSP and two existing Task references commit together.
+// Compression must preserve uncovered references and any later append.
+const stale=await call('/task/get',{taskId,includeTSP:false});
+assert.deepEqual(stale.new,[legacyId]);
+const secondBefore=await call('/task/get',{taskId:secondTask,includeTSP:false});
 const linkedInput={sessionId:first.sessionId,turn:99,summary:'SHARED LABOR',taskIds:[taskId,secondTask]};
+// The actual API transaction writes the TSP first. Reject the subsequent
+// Task UPDATE inside SurrealDB, not during application validation.
+await db.query('DEFINE EVENT acceptance_rollback ON TABLE task_summary WHEN $event = "UPDATE" THEN { THROW "acceptance rollback"; };');
+try {
+  await call('/tsp/write',linkedInput,500);
+} finally {
+  await db.query('REMOVE EVENT acceptance_rollback ON TABLE task_summary;');
+}
+await call('/tsp/get',{sessionId:first.sessionId,turn:99},404);
+assert.deepEqual(await call('/task/get',{taskId,includeTSP:false}),stale);
+assert.deepEqual(await call('/task/get',{taskId:secondTask,includeTSP:false}),secondBefore);
 const linked=(await call('/tsp/write',linkedInput)).turnId;
 assert.equal((await call('/tsp/write',linkedInput)).turnId,linked);
-assert.deepEqual((await call('/task/get',{taskId,fields:['new'],includeTSP:false})).new,[linked]);
+assert.deepEqual((await call('/task/get',{taskId,fields:['new'],includeTSP:false})).new,[legacyId,linked]);
 assert.deepEqual((await call('/task/get',{taskId:secondTask,fields:['new'],includeTSP:false})).new,[c,linked]);
 assert.equal('taskIds' in (await call('/tsp/get',{turnId:linked})).records[0],false);
+const compressed={taskId,summary:'COMPRESSED SNAPSHOT',summarized:[...stale.summarized,...stale.new]};
+assert.equal((await call('/task/set',compressed)).taskId,taskId);
+assert.deepEqual(await call('/task/get',{taskId,includeTSP:false}),{...compressed,new:[linked]});
+await call('/task/set',{taskId,summary:'STALE COVERAGE',summarized:[a,b]},409);
+await call('/task/set',{...compressed,summarized:[...compressed.summarized,c]},409);
+assert.deepEqual(await call('/task/get',{taskId,includeTSP:false}),{...compressed,new:[linked]});
 const beforeEdit = (await call('/tsp/get',{turnId:a})).records[0];
 const tspEdit = {sessionId:beforeEdit.sessionId,turn:beforeEdit.turn,summary:'TSP EDITED IN PANEL'};
 assert.equal((await admin.post('/tsp/write',tspEdit)).data.turnId,a);

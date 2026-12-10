@@ -188,7 +188,7 @@ export const useMemoryStore = create<MemoryState>()(
       if(!summary || !summarized.length) { set(d => { d.taskError='请输入摘要并选择实际覆盖的经历。'; }); return; }
       set(d => { d.pending=true; d.taskError=''; d.taskDrafts[task.taskId].needsRead=true; });
       try {
-        await post('/task/set',{taskId:task.taskId,summary,summarized,new:task.new.filter(id=>!covered.includes(id))});
+        await post('/task/set',{taskId:task.taskId,summary,summarized});
         set(d => { delete d.taskDrafts[task.taskId]; d.detail=null; d.task=null; d.turns={}; d.sourceId=null; d.refresh++; });
       } catch(error) {
         set(d => {

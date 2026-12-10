@@ -17,7 +17,14 @@ function validTask(task: { summary: string | null; summarized: string[]; new: st
 }
 const invalidTask = 'Task references must be nonempty, unique across both lists; summary is null exactly when summarized is empty.';
 export const taskSummarySchema = fields.refine(validTask, invalidTask);
-export const setTaskSummarySchema = fields.extend({ taskId: taskId.optional() }).refine(validTask, invalidTask);
+// Creation and deliberate regrouping replace the full record. Ordinary
+// compression declares the full coverage of the new summary, not a stale new list.
+export const replaceTaskSummarySchema = fields.extend({ taskId: taskId.optional() }).refine(validTask, invalidTask);
+export const compressTaskSummarySchema = z.object({
+  taskId, summary: text, summarized: z.array(turnIdSchema).min(1)
+    .refine(ids=>new Set(ids).size===ids.length,'Expected distinct covered Turn IDs.'),
+}).strict();
+export const setTaskSummarySchema = z.union([replaceTaskSummarySchema,compressTaskSummarySchema]);
 export const taskFieldNames = ['summary', 'summarized', 'new'] as const;
 export const getTaskSummarySchema = z.object({
   taskId,
@@ -36,6 +43,7 @@ export function convertLegacyTask(value: unknown): TaskSummary {
   return taskSummarySchema.parse({ taskId: old.taskId, summary: old.summary, summarized: old.sources, new: [] });
 }
 export type TaskSummary = z.infer<typeof taskSummarySchema>;
+export type ReplaceTaskSummary = z.infer<typeof replaceTaskSummarySchema>;
 export type SetTaskSummary = z.infer<typeof setTaskSummarySchema>;
 export type GetTaskSummary = z.input<typeof getTaskSummarySchema>;
 export type TaskRead = z.infer<typeof projectedTaskSchema> & { summarizedRecords?: StoredTurn[]; newRecords?: StoredTurn[] };

@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFileSystem } from '../src/filesystem/local.ts';
 import { FileError } from '../src/filesystem/types.ts';
-import { createTspService } from '../src/tsp/service.ts';
+import { createLegacyTspService } from './legacy-tsp.ts';
 import { createApp } from '../src/app.ts';
-import { createTaskSummaryService } from '../src/task-summary/service.ts';
+import { createLegacyTaskService } from './legacy-task.ts';
 import { nextTurnId, isTurnId, snowflakeEpoch } from '../src/tsp/identity.ts';
 import { normalizeIdentifiedTurn, eventTime, buildTurn } from '../src/tsp/time.ts';
 import { Context, Logger } from '@deepseek-ai/cordis';
@@ -28,8 +28,23 @@ async function fixture(t: TestContext, log?: DebugLog) {
   await mkdir(root);
   t.after(() => rm(dir, { recursive: true, force: true }));
   const fs = await createFileSystem(root);
-  const tsp = await createTspService(fs);
-  const app = createApp(tsp, createTaskSummaryService(fs, tsp), key, log);
+  const tsp = await createLegacyTspService(fs);
+  // These historical filesystem fixtures cover only the old operations.
+  // Live association/compression/transactions use the disposable SurrealDB check.
+  const tasks=createLegacyTaskService(fs,tsp);
+  const app=createApp({
+    get:tsp.get,
+    write(input,trace) {
+      if(input.taskIds!==undefined) throw new FileError(400,'Legacy fixture does not support Task association.');
+      return tsp.write(input,trace);
+    },
+  },{
+    get:tasks.get,
+    set(input,trace) {
+      if(!('new' in input)) throw new FileError(400,'Legacy fixture does not support incremental compression.');
+      return tasks.set(input,trace);
+    },
+  },key,log);
   function post(endpoint: string, args: object, authenticated = true) {
     return app.request(endpoint, {
       method: 'POST',
@@ -81,7 +96,7 @@ test('TSP preserves source fields, stable Turn IDs and paginated numeric order',
   assert.deepEqual(await call('/tsp/get', { sessionId: 'missing' }), { records: [], nextBeforeTurn: null });
   assert.equal((await post('/tsp/get', { sessionId, turn: 3 })).status, 404);
   // Recreate the service to verify that no in-memory record cache is required.
-  assert.deepEqual(await (await createTspService(await createFileSystem(root))).get({ sessionId, turn: 2 }),
+  assert.deepEqual(await (await createLegacyTspService(await createFileSystem(root))).get({ sessionId, turn: 2 }),
     { records: [revised], nextBeforeTurn: null });
   assert.equal((await post('/tsp/write', { ...record, summary: '  ' })).status, 400);
   assert.equal((await post('/tsp/write', { ...record, extra: true })).status, 400);
@@ -336,14 +351,14 @@ test('Legacy TSPs receive stable Snowflake IDs, preserve text, and survive resta
   const existingId = (10n << 22n).toString();
   const oldIdentified = { ...original, turn: 8, turnId: existingId };
   await fs.write('tsp/turn-summary/6c6567616379/8.json', JSON.stringify(oldIdentified));
-  const tsp = await createTspService(fs);
+  const tsp = await createLegacyTspService(fs);
   const first = (await tsp.get({ sessionId: 'legacy', turn: 7 })).records[0];
   assert.deepEqual((await tsp.get({ turnId: existingId })).records, [normalizeIdentifiedTurn({ ...unknownMetadata, ...oldIdentified })]);
   assert.deepEqual(JSON.parse(await readFile(join(root, 'tsp/turn-summary/6c6567616379/8.json'), 'utf8')),
     normalizeIdentifiedTurn({ ...unknownMetadata, ...oldIdentified }));
   assert.ok(isTurnId(first.turnId));
   assert.deepEqual(first, normalizeIdentifiedTurn({ ...unknownMetadata, ...original, turnId: first.turnId }));
-  const reopened = await createTspService(await createFileSystem(root));
+  const reopened = await createLegacyTspService(await createFileSystem(root));
   assert.deepEqual((await reopened.get({ turnId: first.turnId })).records, [first]);
   assert.equal(await reopened.write({ ...original, summary: 'revised' }), first.turnId);
   const ids = await Promise.all(Array.from({ length: 20 }, (_, i) =>
@@ -375,7 +390,7 @@ test('Task Summary persists independent UUID and cross-session Turn IDs, preserv
   // The pre-migration three-field JSON must retain its UUID, text and sources.
   await writeFile(path, JSON.stringify({ taskId, summary: input.summary, sources }));
   const reopened = await createFileSystem(root);
-  assert.deepEqual(await createTaskSummaryService(reopened, await createTspService(reopened)).get({ taskId, includeTSP: false }), task);
+  assert.deepEqual(await createLegacyTaskService(reopened, await createLegacyTspService(reopened)).get({ taskId, includeTSP: false }), task);
 
   const revised = { ...task, summary: 'I revised the summary.' };
   assert.equal((await call('/task/set', revised)).taskId, taskId);
@@ -441,7 +456,7 @@ test('TSP metadata survives old writes and restart, supports filtered recovery, 
   assert.deepEqual((await call('/tsp/get', { source: 'dsh' })).records.map((r: { turnId: string }) => r.turnId), [secondId]);
   assert.equal((await post('/tsp/get', { from: '2026-12-08T00:00:00Z', to: '2026-12-07T00:00:00Z' })).status, 400);
   assert.equal((await post('/tsp/get', { limit: 1 })).status, 400);
-  const reopened = await createTspService(await createFileSystem(root));
+  const reopened = await createLegacyTspService(await createFileSystem(root));
   assert.deepEqual((await reopened.get(timeQuery)).records, [changed]);
   const backfilled = { ...unknown, source: 'chatgpt', timestamp: '2026-12-09T00:00:00Z' };
   assert.equal(await reopened.write(backfilled), unknownId);

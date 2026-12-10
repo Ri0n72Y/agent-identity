@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Catalog } from '../../database/catalog.ts';
 import type { ShortMemoryService } from '../../short-memory/service.ts';
-import type { StoredTurn, TurnSummaryRecord } from '../../tsp/protocol.ts';
+import type { StoredTurn, WriteTsp } from '../../tsp/protocol.ts';
 import type { GetTaskSummary, TaskRead, SetTaskSummary } from '../../task-summary/protocol.ts';
 import type { GetShortMemory, ListTurns, ListTasks } from '../../short-memory/protocol.ts';
 
@@ -10,7 +10,7 @@ type Routes = {
   '/memory/tsp/list': [Partial<ListTurns>, Result<Catalog['listTurns']>];
   '/memory/tsp/filters': [Record<string,never>, Result<Catalog['turnFilters']>];
   '/tsp/get': [{ turnId: string }, { records: StoredTurn[] }];
-  '/tsp/write': [TurnSummaryRecord, { ok: true; turnId: string }];
+  '/tsp/write': [WriteTsp, { ok: true; turnId: string }];
   '/task/list': [Partial<ListTasks>, Result<Catalog['listTasks']>];
   '/task/get': [GetTaskSummary, TaskRead];
   '/task/set': [SetTaskSummary, { ok: true; taskId: string }];

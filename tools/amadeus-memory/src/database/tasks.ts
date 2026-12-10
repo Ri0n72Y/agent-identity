@@ -4,7 +4,7 @@ import type { DebugLog } from '../debug.ts';
 import type { Database } from './surreal.ts';
 import type { WriteState } from './write-state.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
-import { setTaskSummarySchema,getTaskSummarySchema,taskRefs,projectedTaskSchema,projectTask,expandedTaskLists } from '../task-summary/protocol.ts';
+import { setTaskSummarySchema,taskSummarySchema,getTaskSummarySchema,taskRefs,projectedTaskSchema,projectTask,expandedTaskLists } from '../task-summary/protocol.ts';
 import type { TaskSummary } from '../task-summary/protocol.ts';
 import type { TaskSummaryService } from '../task-summary/service.ts';
 import { maxPage,checkSize,validateTurnRefs,taskFields,turnFields,batches,orderKey,decodeTurn } from './memory.ts';
@@ -16,10 +16,22 @@ export function createTasks(db:Database,state:WriteState,debug:DebugLog):TaskSum
     async set(input, log = debug) {
       const parsed = setTaskSummarySchema.safeParse(input);
       if (!parsed.success) throw new FileError(400, 'Invalid Task Summary arguments.');
-      const taskId = (parsed.data.taskId ?? randomUUID()).toLowerCase();
-      const record: TaskSummary = { ...parsed.data, taskId };
-      const bytes = checkSize(record);
+      const data=parsed.data;
+      const taskId=(data.taskId??randomUUID()).toLowerCase();
       return serialize(async () => {
+        let record:TaskSummary;
+        if('new' in data) {
+          record={...data,taskId};
+        } else {
+          const rows=await db.rows('SELECT '+taskFields+' FROM type::record("task_summary", $id);',{id:taskId});
+          if(!rows.length) throw new FileError(404,'Task does not exist.');
+          const current=taskSummarySchema.parse(rows[0]);
+          const covered=new Set(data.summarized), existing=new Set(taskRefs(current));
+          if(current.summarized.some(id=>!covered.has(id)) || data.summarized.some(id=>!existing.has(id)))
+            throw new FileError(409,'Task coverage changed; read the current Task before compressing.');
+          record={taskId,summary:data.summary,summarized:data.summarized,new:current.new.filter(id=>!covered.has(id))};
+        }
+        const bytes=checkSize(record);
         await validateTurnRefs(db, taskRefs(record));
         await db.query('UPSERT type::record("task_summary", $id) CONTENT $data RETURN NONE;', { id: taskId, data: record });
         log('task.write.complete', { taskId, bytes, summarized: record.summarized.length, new: record.new.length });
