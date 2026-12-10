@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { FormEvent, ReactNode } from 'react';
 import { post, useRead, type ReadState } from '../../../admin/ui/api.ts';
@@ -21,11 +21,11 @@ type ChoiceField = typeof choiceLabels[number][0];
 /** @summary Derive applied TSP filters from the URL, including back/forward navigation. */
 export default function TspPage(props: PageProps) {
   const [params,setParams] = useSearchParams();
-  const criteria:Criteria = {
+  const criteria=useMemo<Criteria>(()=>({
     project:[...new Set(params.getAll('project').filter(Boolean))],
     source:[...new Set(params.getAll('source').filter(Boolean))],
     sessionId:params.get('sessionId')??'', from:params.get('from')??'', to:params.get('to')??'',
-  };
+  }),[params]);
   const order=readOrder(params.get('order'));
   // Options belong to the page, not the applied filter or pagination key.
   const loadOptions=useCallback((signal:AbortSignal)=>post('/memory/tsp/filters',{},signal),[props.refresh]);
@@ -54,7 +54,7 @@ function TspResults({ onOpen, refresh, criteria, options, onApply, order, onOrde
     project,source,...(sessionId?{sessionId}:{}),
     ...(from?{from:from+'T00:00:00Z'}:{}),...(to?{to:to+'T00:00:00Z'}:{}),
     order, limit:10, ...(paging.cursor ? { beforeTurnId:paging.cursor } : {}),
-  },signal), [JSON.stringify(project),JSON.stringify(source),sessionId,from,to,order,paging.cursor,refresh]);
+  },signal), [project,source,sessionId,from,to,order,paging.cursor,refresh]);
   const state = useRead(load);
   function apply(event: FormEvent) {
     event.preventDefault();
