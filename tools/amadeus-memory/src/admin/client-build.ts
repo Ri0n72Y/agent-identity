@@ -19,6 +19,8 @@ export const runtimeEntries = {
 export type RuntimeImports = Record<keyof typeof runtimeEntries,string>;
 export type ClientShell = { shell:string; shellCss:string[]; imports:RuntimeImports };
 export type ClientBuild = ClientShell & { pages:Record<Page,string> };
+export type ClientRelease = { build:ClientBuild; html:string };
+export const clientReleaseFile = 'client-release.json';
 export const shellBuildFile = 'client-shell.json';
 export const pageBuildFile = (path:Page) => 'client-'+pages[path].id+'.json';
 export const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|ttf|png|svg|webp|ico|jpe?g|gif|avif|wasm)$/;
@@ -39,4 +41,14 @@ export function isClientBuild(value:unknown):value is ClientBuild {
   const build=value as Partial<ClientBuild>;
   return !!build.pages && typeof build.pages==='object' &&
     Object.keys(pages).every(path=>jsAsset(build.pages?.[path as Page]));
+}
+
+/** One completed HTML document and its entire compatible Client graph. */
+export function isClientRelease(value:unknown):value is ClientRelease {
+  if(!value || typeof value!=='object') return false;
+  const {build,html}=value as Partial<ClientRelease>;
+  return isClientBuild(build) && typeof html==='string' &&
+    html.includes('<head>') && html.includes('<body>') && html.includes('<div id="root"></div>') &&
+    html.includes('src="'+build.shell+'"') &&
+    build.shellCss.every(path=>html.includes('href="'+path+'"'));
 }

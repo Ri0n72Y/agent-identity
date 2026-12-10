@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { packageRoot } from '../runtime/paths.ts';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { assetPath, shellBuildFile, pageBuildFile, pages, isClientShell, isClientBuild, type Page } from './client-build.ts';
+import { assetPath, clientReleaseFile, isClientRelease } from './client-build.ts';
 import { Hono } from 'hono';
 import { createAdminAuth } from './auth.ts';
 import type { AdminAuth } from './auth.ts';
@@ -53,37 +53,25 @@ export async function createAdminApp(port: number, auth: AdminAuth, memory?: Mem
   // Vite owns the HTML and content-hashed assets; Hono reads them on request.
   // The only public paths here are authenticated SPA routes and generated assets.
   const dist = new URL('dist/admin/',packageRoot);
-  const index = new URL('index.html', dist);
-  await access(index);
-  await access(new URL('assets/', dist));
-  const readJson=async(file:string):Promise<unknown>=>JSON.parse(await readFile(new URL(file,dist),'utf8'));
-  const readShell=async()=>{
-    const shell=await readJson(shellBuildFile);
-    if(!isClientShell(shell)) throw new Error('Invalid completed shell.');
-    return shell;
+  await access(new URL('assets/',dist));
+  const readRelease=async()=>{
+    const release:unknown=JSON.parse(await readFile(new URL(clientReleaseFile,dist),'utf8'));
+    if(!isClientRelease(release)) throw new Error('Invalid completed Client release.');
+    return release;
   };
-  const readBuild=async()=>{
-    const shell=await readShell();
-    const entries=await Promise.all(Object.keys(pages).map(async key=>[key,await readJson(pageBuildFile(key as Page))] as const));
-    const build={...shell,pages:Object.fromEntries(entries)};
-    if(!isClientBuild(build)) throw new Error('Invalid completed client build.');
-    return build;
-  };
-  await readBuild();
-  app.get('/client-plugins', async c => c.json(await readBuild()));
+  await readRelease();
+  app.get('/client-plugins',async c=>c.json((await readRelease()).build));
   for (const route of memory ? ['/', '/short', '/tsp', '/task', '/debug'] : ['/', '/debug']) {
     app.get(route, async c => {
-      const [html,shell]=await Promise.all([readFile(index,'utf8'),readShell()]);
-      // Do not serve a document with the wrong shared module identities.
-      if(!html.includes('src="'+shell.shell+'"') ||
-        shell.shellCss.some(path=>!html.includes('href="'+path+'"'))) {
-        return c.text('Shell build in progress; refresh after completion.',503);
-      }
-      const map=JSON.stringify({imports:shell.imports});
+      // HTML, import map and initial page graph come from one immutable snapshot.
+      const {html,build}=await readRelease();
+      const map=JSON.stringify({imports:build.imports});
       // Authorize exactly this import map, not arbitrary inline scripts.
       const hash=createHash('sha256').update(map).digest('base64');
       c.header('Content-Security-Policy',csp.replace("script-src 'self'","script-src 'self' 'sha256-"+hash+"'"));
-      const page=html.replace('<head>','<head>\n<script type="importmap">'+map+'</script>');
+      const initial=encodeURIComponent(JSON.stringify(build));
+      const page=html.replace('<head>','<head>\n<script type="importmap">'+map+'</script>')
+        .replace('<div id="root"></div>','<div id="root" data-client-build="'+initial+'"></div>');
       return c.html(memory ? page : page.replace('<body>', '<body data-debug-only="true">'));
     });
   }

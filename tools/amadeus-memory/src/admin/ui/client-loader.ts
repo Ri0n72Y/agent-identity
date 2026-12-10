@@ -6,7 +6,7 @@ type Client = { view:Context['amadeusPages']['view']; ensure(path: Page, retry?:
 declare module '@deepseek-ai/cordis' {
   interface Context { amadeusClient: Client }
 }
-type Config = { shell: string; shellCss: string[]; imports: RuntimeImports; debugOnly: boolean };
+type Config = { build:ClientBuild; debugOnly:boolean };
 type Loaded = { url: string; fiber: Fiber };
 
 /** Browser-native ESM resolves code. Cordis alone owns plugin lifetimes. */
@@ -19,7 +19,7 @@ export const clientLoader = {
     const loaded=new Map<Page,Loaded>();
     const requested=new Set<Page>();
     const failed=new Map<Page,string>();
-    let build: ClientBuild | undefined;
+    let build=config.build;
     let queue=Promise.resolve();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -33,7 +33,7 @@ export const clientLoader = {
     }
 
     async function replace(path:Page) {
-      const url=build?.pages[path];
+      const url=build.pages[path];
       const old=loaded.get(path);
       if(!url) return;
       if(old?.url===url) {failed.delete(path);error(path,'');return;}
@@ -83,8 +83,8 @@ export const clientLoader = {
         if(abort.signal.aborted) return;
         // Shell entry hash includes its static import closure. Do not mix
         // incompatible React/Cordis/Store generations in the same document.
-        if(next.shell!==config.shell || [...next.shellCss].sort().join('\n')!==config.shellCss.join('\n') ||
-          Object.keys(runtimeEntries).some(key=>next.imports[key as keyof RuntimeImports]!==config.imports[key as keyof RuntimeImports])) {
+        if(next.shell!==config.build.shell || [...next.shellCss].sort().join('\n')!==[...config.build.shellCss].sort().join('\n') ||
+          Object.keys(runtimeEntries).some(key=>next.imports[key as keyof RuntimeImports]!==config.build.imports[key as keyof RuntimeImports])) {
           pageView.setState({notice:'应用基础模块已更新。当前界面继续使用原版本；保存草稿后可手动刷新。'});
         } else {
           build=next;
@@ -105,7 +105,7 @@ export const clientLoader = {
       requested.add(path);
       return serial(async()=>{
         if(retry) failed.delete(path);
-        if(!build || retry) await reconcile();
+        if(retry) await reconcile();
         else await replace(path);
       });
     };

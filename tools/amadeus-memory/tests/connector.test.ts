@@ -223,6 +223,11 @@ test('local admin serves real terminal assets and incremental logs without expos
   assert.equal(buildResponse.headers.get('Cache-Control'),'no-store');
   const build=await buildResponse.json() as import('../src/admin/client-build.ts').ClientBuild;
   assert.ok(html.includes(build.shell));
+  // The initial document must carry the exact complete graph, not require
+  // a first poll against a possibly newer release.
+  const initial=html.match(/data-client-build="([^"]+)"/)?.[1];
+  assert.ok(initial);
+  assert.deepEqual(JSON.parse(decodeURIComponent(initial)),build);
   assert.ok(build.shellCss.length>0);
   const importMap=JSON.stringify({imports:build.imports});
   assert.ok(html.includes('<script type="importmap">'+importMap+'</script>'));

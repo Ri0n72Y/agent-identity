@@ -3,7 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 're
 import type { ReactNode } from 'react';
 import { Context } from '@deepseek-ai/cordis';
 import { useStore } from 'zustand';
-import { pages, type Page, type RuntimeImports } from '../client-build.ts';
+import { pages, isClientBuild, type Page } from '../client-build.ts';
 import { pageRegistry } from './page-plugin.ts';
 import { clientLoader } from './client-loader.ts';
 import { PageOutlet } from './page-outlet.tsx';
@@ -66,16 +66,15 @@ if(!root) throw new Error('Memory console root missing.');
 const renderer=createRoot(root);
 renderer.render(<Skeleton/>);
 const debugOnly=document.body.dataset.debugOnly==='true';
-const script=document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+// Capture the graph shipped with this document, even if a new release is
+// published before its first network poll. It contains only public asset paths.
+const initial=root.dataset.clientBuild;
 async function boot() {
-  if(!script) throw new Error('Missing client shell entry.');
+  const build:unknown=JSON.parse(decodeURIComponent(initial??''));
+  if(!isClientBuild(build)) throw new Error('Missing initial Client build.');
   const ctx=new Context();
   await ctx.plugin(pageRegistry);
-  const shellCss=[...new Set([...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')].map(link=>new URL(link.href).pathname))].sort();
-  const map=document.querySelector<HTMLScriptElement>('script[type="importmap"]');
-  if(!map?.textContent) throw new Error('Missing shared runtime import map.');
-  const {imports}=JSON.parse(map.textContent) as {imports:RuntimeImports};
-  await ctx.plugin(clientLoader,{shell:new URL(script.src).pathname,shellCss,imports,debugOnly});
+  await ctx.plugin(clientLoader,{build,debugOnly});
   const client=ctx.get('amadeusClient');
   if(!client) throw new Error('Client loader not active.');
   renderer.render(<BrowserRouter><MemoryApp debugOnly={debugOnly} client={client}/></BrowserRouter>);

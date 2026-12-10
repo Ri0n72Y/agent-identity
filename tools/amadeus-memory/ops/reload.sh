@@ -33,7 +33,8 @@ if [[ "$mode" != --client-only ]]; then
   fi
 fi
 if [[ "$mode" != --backend-only ]]; then pnpm build:admin; fi
-bash ops/publish.sh "$mode"
+source ops/publish.sh
+publish_artifacts "$mode"
 if [[ "$mode" != --client-only ]]; then
   "${compose[@]}" kill -s SIGHUP memory
   echo "Reload signal sent. Check live.reload.complete or live.unchanged in the service logs."
