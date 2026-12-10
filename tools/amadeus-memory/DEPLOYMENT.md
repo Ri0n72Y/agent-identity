@@ -48,7 +48,7 @@ This validates the actual container image, SurrealDB integration, HTTP API and p
 
 ## Prepare
 
-- Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/project/timestamp (the previous running version migrates legacy files). Old files without system times are normalized deterministically using the ID allocation time for createdAt and null for unknown updatedAt; imports retain existing historical overrides and IDs. Do not fabricate missing IDs.
+- Stop the old service and take a private copy of the actual FS_ROOT and existing connector.env. Retain both until the new service passes acceptance. Do not run both writers against the same memory corpus. Source files must already have canonical turnId and nullable source/timestamp (the previous running version migrates legacy files). Historical project labels are accepted only at the import boundary and discarded; retain the original backup. Old files without system times are normalized deterministically using the ID allocation time for createdAt and null for unknown updatedAt; imports retain existing historical overrides and IDs. Do not fabricate missing IDs.
 - Copy compose.env.example to .env (ignored; on Linux run `chmod 600 .env`). Reuse LOCAL_API_KEY, set SURREAL_USER and a strong independent SURREAL_PASS. Keep credentials private and restrict Docker host access.
 - Run commands in tools/amadeus-memory. Docker Compose v2 is required. Build first and inspect configuration without printing secrets to shared logs.
 
@@ -162,6 +162,10 @@ docker compose -p amadeus-memory -f compose.yaml -f compose.lan.yaml up -d --bui
 ```
 
 The override adds only the explicit LAN IP:3183 mapping; the original loopback mappings stay available for cloudflared. The LAN authorization URL in private logs uses its own generated token, not the public/loopback token. Read only the latest URLs privately. Use the same two Compose files for future service updates while LAN access is desired. On other LAN machines, open the printed LAN authorization URL directly. Verify unauthenticated LAN GET returns 401, a correct LAN login works, an arbitrary Host is rejected, and public HTTPS and MCP still work. No database or API LAN port is added. LAN HTTP is unencrypted: memory, token and cookie can be intercepted by devices on the network; do not expose via router forwarding or untrusted Wi-Fi. Reserve the IP and use network isolation or SSH for untrusted networks.
+
+### Upgrade Task write-time association and retire the TSP project label
+
+Export the live database to the mounted backup disk with `bash ops/backup.sh /actual/hdd/mountpoint` before upgrading. Startup removes the obsolete `tsp_project` index and unsets the historical `project` field, preserving the Turn IDs, prose, creation/revision times and Task references. Do not infer new Project membership from those labels. This migration runs during initialization: rebuild and restart Memory with the existing database volume, then publish the new nine-tool Sites contract. Do not use a Host-only hot reload for this schema and API change. Preserve the export for recovery; validate the migration and transactional association on a disposable database before production upgrade.
 
 ### Upgrade existing rolling memory to daily diaries
 
