@@ -49,9 +49,9 @@ for (const table of ['tsp','task_summary','diary']) {
   assert.deepEqual(await db.rows('SELECT id FROM ' + table + ' LIMIT 1;'), [], 'Refusing to change a nonempty database.');
 }
 const today = dayKey(Date.now(),config.memoryTimeZone), yesterday = shiftDay(today,-1), before = shiftDay(today,-2);
-const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', project: 'Test A', timestamp: dayStart(before,config.memoryTimeZone) };
+const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', project: 'Test A', source:'Harness A', timestamp: dayStart(before,config.memoryTimeZone) };
 const a = (await call('/tsp/write', first)).turnId;
-const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', project: 'Test B', timestamp: dayStart(yesterday,config.memoryTimeZone) })).turnId;
+const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', project: 'Test B', source:'Harness B', timestamp: dayStart(yesterday,config.memoryTimeZone) })).turnId;
 const started=Date.now();
 const c = (await call('/tsp/write', {sessionId:first.sessionId,project:first.project,turn:3,summary:'THIRD RAW'})).turnId;
 const live=(await call('/tsp/get',{turnId:c})).records[0];
@@ -171,7 +171,10 @@ assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).data.reco
 // Multiple records have Test A; older records include null metadata.
 const filters=await admin.post('/memory/tsp/filters',{});
 assert.equal(filters.status,200);
-assert.deepEqual(filters.data,{project:['Test A','Test B'],source:[]});
+assert.deepEqual(filters.data,{project:['Test A','Test B'],source:['Harness A','Harness B']});
+const selected=await admin.post('/memory/tsp/list',{project:'Test B',source:'Harness B'});
+assert.equal(selected.status,200);
+assert.deepEqual(selected.data.records.map((r:{turnId:string})=>r.turnId),[b]);
 assert.equal((await anonymous.post('/memory/tsp/filters',{})).status,401);
 assert.equal((await client.post('/memory/tsp/filters',{})).status,404);
 // Reproduce historical rows whose valid time is not stored in canonical ISO
