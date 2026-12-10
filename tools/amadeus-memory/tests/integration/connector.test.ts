@@ -2,22 +2,22 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { packageRoot } from '../src/runtime/paths.ts';
+import { packageRoot } from '../../src/runtime/paths.ts';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, link, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFileSystem } from '../src/filesystem/local.ts';
-import { FileError } from '../src/filesystem/types.ts';
+import { createFileSystem } from '../../src/filesystem/local.ts';
+import { FileError } from '../../src/filesystem/types.ts';
 import { createLegacyTspService } from './legacy-tsp.ts';
-import { createApp } from '../src/app.ts';
+import { createApp } from '../../src/app.ts';
 import { createLegacyTaskService } from './legacy-task.ts';
-import { nextTurnId, isTurnId, snowflakeEpoch } from '../src/tsp/identity.ts';
-import { normalizeIdentifiedTurn, eventTime, buildTurn } from '../src/tsp/time.ts';
+import { nextTurnId, isTurnId, snowflakeEpoch } from '../../src/tsp/identity.ts';
+import { normalizeIdentifiedTurn, eventTime, buildTurn } from '../../src/tsp/time.ts';
 import { Context, Logger } from '@deepseek-ai/cordis';
-import { configureLogger, createDiagnostics } from '../src/debug.ts';
-import type { DebugLog } from '../src/debug.ts';
-import { createAdminApp } from '../src/admin/app.ts';
-import { createAdminCredentials } from '../src/admin/auth.ts';
+import { configureLogger, createDiagnostics } from '../../src/debug.ts';
+import type { DebugLog } from '../../src/debug.ts';
+import { createAdminApp } from '../../src/admin/app.ts';
+import { createAdminCredentials } from '../../src/admin/auth.ts';
 
 const key = 'test-key-'.repeat(4);
 const unknownMetadata = { source: null, timestamp: null };
@@ -236,7 +236,7 @@ test('local admin serves real terminal assets and incremental logs without expos
   const buildResponse=await local('/client-plugins');
   assert.equal(buildResponse.status,200);
   assert.equal(buildResponse.headers.get('Cache-Control'),'no-store');
-  const build=await buildResponse.json() as import('../src/admin/client-build.ts').ClientBuild;
+  const build=await buildResponse.json() as import('../../src/admin/client-build.ts').ClientBuild;
   assert.ok(html.includes(build.shell));
   // The initial document must carry the exact complete graph, not require
   // a first poll against a possibly newer release.

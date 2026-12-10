@@ -4,6 +4,10 @@ on:
     paths:
       - 'tools/amadeus-memory/src/**'
       - 'tools/amadeus-memory/tests/**'
+      - 'tools/amadeus-memory/README.md'
+      - 'tools/amadeus-memory/DEPLOYMENT.md'
+      - 'tools/amadeus-memory/SHORT-MEMORY.md'
+      - 'tools/amadeus-memory/AGENTS.md'
       - 'tools/amadeus-memory/prompts/**'
       - 'tools/amadeus-memory/package.json'
       - 'tools/amadeus-memory/pnpm-lock.yaml'
@@ -15,6 +19,7 @@ on:
       - 'tools/amadeus-memory/compose.live.yaml'
       - 'tools/amadeus-memory/Dockerfile'
       - 'tools/amadeus-memory/compose.yaml'
+      - 'tools/amadeus-memory/compose.acceptance.yaml'
       - 'tools/amadeus-memory/ops/**'
       - '.github/workflows/amadeus-memory-ci.yml'
   workflow_dispatch:
@@ -37,13 +42,20 @@ jobs:
           node-version: '26'
       - run: npm install --global pnpm@12.26.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - name: Validate Docker Compose configuration
-        run: docker compose config --quiet
+      - run: pnpm check
+      - run: pnpm build:admin
+      - run: pnpm build:host
+      - name: Validate production Docker Compose configuration
+        run: docker compose -f compose.yaml config --quiet
         env:
           LOCAL_API_KEY: ci-local-api-key
           SURREAL_USER: root
           SURREAL_PASS: ci-surreal-password
+      - name: Validate isolated acceptance Compose configuration
+        run: docker compose -p amadeus-acceptance -f compose.yaml -f compose.acceptance.yaml config --quiet
+        env:
+          LOCAL_API_KEY: ci-acceptance-api-key
+          SURREAL_USER: root
+          SURREAL_PASS: ci-acceptance-surreal-password
       - name: Validate backup script syntax
         run: bash -n ops/backup.sh

@@ -22,26 +22,30 @@ docker volume inspect amadeus-memory_memory-data --format '{{.Mountpoint}}'
 
 The volume inspection is expected to succeed only after Compose has created it. On a dedicated Linux server, arrange Docker startup at boot, disable unintended sleep/hibernation, and verify SSH access and HDD mounting after reboot. Keep `.env` outside Git and restrict it to the service operator (mode 0600). Both containers use Docker's local log driver (10 MB per file, 3 files per container); the DEBUG stream reads Cordis' bounded native logger buffer. Monitor free disk space, container health and actual memory usage before setting resource limits. No GPU is required by Memory.
 
+## Routine verification
+
+`pnpm check` runs TypeScript checking and pure unit tests only. `pnpm test` compiles Node sources into checkout-local `dist/node` and executes only `tests/unit`; it does not start a service, connect to SurrealDB, call HTTP endpoints or write to the live memory directory. `pnpm test:integration` is optional focused component/runtime coverage using temporary directories and in-process Hono/Cordis; it is not full business acceptance and is not part of routine CI.
+
 ## Isolated acceptance before production
 
-The real acceptance scripts write records. `check-short.ts --disposable` writes test diaries and refuses nonempty TSP, Task or Diary tables. Run both only against a fresh, disposable Compose project before production import. Ensure no other service is bound to host ports 3182/3183. Use independent credentials and destroy only this explicitly named disposable project after reviewing its logs.
+The API and Short Memory acceptance programs write synthetic TSP, Task and Diary records. They are not part of `pnpm check` or routine CI. Both require the explicit `--disposable` argument and `MEMORY_DISPOSABLE=true`, supplied only by `compose.acceptance.yaml`. The Short Memory acceptance also refuses nonempty TSP, Task or Diary tables. Use independent credentials and the isolated Compose project's own named volume. The overlay removes host port publication and disables public/LAN Dashboard origins; it does not connect to the production tunnel. Never set `MEMORY_DISPOSABLE=true` in production configuration.
 
 ```sh
 cp compose.env.example .env.acceptance
 chmod 600 .env.acceptance
 # Edit .env.acceptance with independent random credentials; do not reuse production secrets.
-docker compose -p amadeus-acceptance --env-file .env.acceptance config --quiet
-docker compose -p amadeus-acceptance --env-file .env.acceptance up -d --build --wait
-# Pipe the most recent local launch token from private container logs; do not print it.
-docker compose -p amadeus-acceptance --env-file .env.acceptance logs --no-log-prefix memory |
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml config --quiet
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml up -d --build --wait
+# Pipe the current loopback launch token without printing it.
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml logs --no-log-prefix memory |
   sed -n 's|^Dashboard authorization: http://127.0.0.1:3183/?token=||p' |
   tail -n 1 |
-  docker compose -p amadeus-acceptance --env-file .env.acceptance exec -T memory pnpm check:short
-docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory pnpm check
-docker compose -p amadeus-acceptance --env-file .env.acceptance ps
-docker compose -p amadeus-acceptance --env-file .env.acceptance logs --tail=50 memory surreal | sed '/Dashboard authorization:/d'
+  docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml exec -T memory pnpm acceptance:short
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml exec memory pnpm acceptance:api
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml ps
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml logs --tail=50 memory surreal | sed '/Dashboard authorization:/d'
 # Only after confirming this is the disposable acceptance project:
-docker compose -p amadeus-acceptance --env-file .env.acceptance down -v
+docker compose -p amadeus-acceptance --env-file .env.acceptance -f compose.yaml -f compose.acceptance.yaml down -v
 ```
 
 This validates the actual container image, SurrealDB integration, HTTP API and private panel routes. The scripts create disposable records; never run them against a production database or a database containing imported memories. The `down -v` command above is intentionally limited to the disposable project and its disposable volume.
@@ -72,7 +76,7 @@ docker compose -p amadeus-memory logs --tail=50 memory | sed '/Dashboard authori
 docker compose -p amadeus-memory exec memory node -e "fetch('http://127.0.0.1:3182/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY}}).then(async r=>{console.log('health',r.status);if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 ```
 
-On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance scripts write disposable records and validate the API, not the old JSON paths. Run them only in the isolated acceptance project above, never against production or after importing real memory. Existing pnpm test cases exercise the legacy filesystem service; a green result does not certify SurrealDB. Run pnpm typecheck and pnpm test in the ordinary checkout after migrating live mounts outside the repo (the path-filtered CI runs both; pnpm test builds both faces and current test sources before execution, including a clean frontend build). Never run it against legacy checkout-mounted assets. Docker builds the React shell with Vite and page plugins with tsdown in a build stage and serves only the authenticated HTML routes and hashed output assets. Run the real acceptance scripts inside the isolated acceptance container before production import. Production startup is checked with authenticated, read-only health and known-record reads; do not write synthetic acceptance records into the production corpus. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
+On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The routine `pnpm check` runs TypeScript checking and unit tests only; `pnpm test` executes only `tests/unit` and writes build output solely under checkout-local `dist/node`. The optional `pnpm test:integration` suite uses temporary fixtures and in-process components; it is not a substitute for SurrealDB acceptance. The API and Short Memory acceptance commands write disposable records and require both `--disposable` and `MEMORY_DISPOSABLE=true` from `compose.acceptance.yaml`; run them only in the isolated Compose project above, never against production or after importing real memory. Production startup is checked with authenticated, read-only health and known-record reads; do not write synthetic acceptance records into the production corpus. Docker builds the React shell with Vite and page plugins with tsdown in a build stage and serves only the authenticated HTML routes and hashed output assets. Run the real acceptance scripts inside the isolated acceptance container before production import. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
 
 ## Linux backups and recovery
 

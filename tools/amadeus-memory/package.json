@@ -9,16 +9,18 @@
   "scripts": {
     "init": "node dist/node/src/init.js",
     "start": "node dist/node/src/start.js",
-    "check": "node dist/node/src/check.js",
+    "check": "pnpm typecheck && pnpm test",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm build:admin && pnpm build:host && node --test dist/node/tests/connector.test.js dist/node/tests/short-memory.test.js dist/node/tests/live-runtime.test.js",
+    "test": "pnpm build:node && node --test dist/node/tests/unit/short-memory.test.js dist/node/tests/unit/task-summary.test.js dist/node/tests/unit/tsp.test.js",
     "migrate": "node dist/node/src/database/migrate.js",
-    "check:short": "node dist/node/src/check-short.js --disposable",
     "build:admin": "bash ops/build-admin.sh",
     "watch:admin": "tsdown --watch --config-loader native",
     "watch:shell": "vite build --watch --no-emptyOutDir",
     "build:host": "pnpm build:node && tsdown --config-loader native --config tsdown.host.config.ts",
-    "build:node": "tsc -p tsconfig.node.json"
+    "build:node": "tsc -p tsconfig.node.json",
+    "test:integration": "pnpm build:admin && pnpm build:host && node --test dist/node/tests/integration/connector.test.js dist/node/tests/integration/live-runtime.test.js",
+    "acceptance:api": "node dist/node/src/check.js --disposable",
+    "acceptance:short": "node dist/node/src/check-short.js --disposable"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

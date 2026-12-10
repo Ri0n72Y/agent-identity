@@ -10,6 +10,7 @@ import { normalizeIdentifiedTurn } from './tsp/time.ts';
 import { readDatabaseConfig } from './config.ts';
 
 // This acceptance writes TSPs, Tasks and diaries. NEVER run on a real memory database.
+assert.equal(process.env.MEMORY_DISPOSABLE, 'true', 'Use compose.acceptance.yaml; production is not a test target.');
 const args=process.argv.slice(2);
 const verifyDate=args[0]==='--verify-diary' && args.length===2 ? args[1] : undefined;
 if(!verifyDate) assert.deepEqual(args, ['--disposable'], 'Run only on a fresh disposable Compose instance.');
