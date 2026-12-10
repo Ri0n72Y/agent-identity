@@ -167,6 +167,16 @@ assert.equal((await admin.get('/debug')).status,200);
 assert.equal((await admin.get('/tsp?project=Test+A')).status,200);
 assert.equal((await admin.get('/task')).status,200);
 assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).data.records[0].turnId,b);
+// Reproduce historical rows whose valid time is not stored in canonical ISO
+// spelling. This script is restricted to an initially empty disposable DB.
+const equivalentTime=dayStart(yesterday,config.memoryTimeZone).replace('.000Z','+00:00');
+await db.query('UPDATE type::record("tsp", $id) SET timestamp = $timestamp RETURN NONE;', {id:b,timestamp:equivalentTime});
+assert.equal((await call('/tsp/get',{turnId:b})).records[0].timestamp,dayStart(yesterday,config.memoryTimeZone));
+const lower=dayStart(yesterday,config.memoryTimeZone);
+const upper=new Date(Date.parse(lower)+1).toISOString();
+assert.deepEqual((await call('/tsp/get',{from:lower,to:upper})).records.map((r:{turnId:string})=>r.turnId),[b]);
+assert.deepEqual((await admin.post('/memory/tsp/list',{from:lower,to:upper})).data.records.map((r:{turnId:string})=>r.turnId),[b]);
+assert.equal((await call('/short-memory/get',{date:yesterday,raw:true,format:'json'})).days[0].records[0].turnId,b);
 // Historical overrides and equal effective times must sort before pagination.
 // Legacy override was cleared above; its 2020 allocation time is the earliest.
 const expectedTurns=[legacyId,a,b,...extraIds,c];

@@ -12,10 +12,12 @@ export const maxPage = 4 * maxRecord;
 // External IDs and all API representations remain unchanged.
 export const orderKey = (id: string) => id.padStart(19, '0');
 export const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, createdAt, updatedAt, orderKey';
-// The same effective-time predicate is used by every dated DB query. ISO UTC strings sort chronologically.
+// Match the protocol's Date/toISOString millisecond precision. Historical
+// rows need not have the same UTC offset or fractional-second spelling.
+export const effectiveTime = 'time::millis(<datetime> (timestamp ?? createdAt))';
 export function timeCondition(from?: string, to?: string) {
-  const bounds = (field:string) => [from !== undefined ? field + ' >= $from' : '', to !== undefined ? field + ' < $to' : ''].filter(Boolean).join(' AND ');
-  return '((timestamp != NULL AND timestamp != NONE AND ' + bounds('timestamp') + ') OR ((timestamp = NULL OR timestamp = NONE) AND ' + bounds('createdAt') + '))';
+  return [from !== undefined ? effectiveTime + ' >= time::millis(<datetime> $from)' : '',
+    to !== undefined ? effectiveTime + ' < time::millis(<datetime> $to)' : ''].filter(Boolean).join(' AND ');
 }
 export const taskFields = 'taskId, summary, summarized, `new`';
 export function* batches<T>(values: T[], size: number) {

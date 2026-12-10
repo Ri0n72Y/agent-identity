@@ -1,6 +1,6 @@
 import { FileError } from '../filesystem/types.ts';
 import type { Database } from './surreal.ts';
-import { decodeTurn, orderKey, turnFields, taskFields, batches, timeCondition } from './memory.ts';
+import { decodeTurn, orderKey, turnFields, taskFields, batches, timeCondition, effectiveTime } from './memory.ts';
 import { taskSummarySchema, projectedTaskSchema, taskRefs } from '../task-summary/protocol.ts';
 import { storedRecordSchema } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
@@ -25,7 +25,6 @@ function bounded<T>(rows: T[], limit: number) {
 const originSchema = storedRecordSchema.pick({ turnId: true, timestamp: true, createdAt: true });
 const taskIndexSchema = projectedTaskSchema.pick({taskId:true,summarized:true,new:true}).required();
 type TaskIndex = Pick<TaskSummary,'taskId'|'summarized'|'new'>;
-const effectiveTime = '(timestamp ?? createdAt)';
 
 export function createCatalog(db: Database) {
   async function listTurns(input: ListTurns) {
@@ -45,15 +44,15 @@ export function createCatalog(db: Database) {
       // time + ID tie-breaker works in either direction and across backfills.
       const cursor=(await db.rows('SELECT turnId, timestamp, createdAt FROM tsp WHERE orderKey = $key;', {key:orderKey(q.beforeTurnId)})).map(row=>originSchema.parse(row))[0];
       if (!cursor) throw new FileError(400,'TSP cursor no longer exists; reset pagination.');
-      vars.cursorTime=eventTime(cursor); vars.cursorKey=orderKey(cursor.turnId);
+      vars.cursorTime=Date.parse(eventTime(cursor)); vars.cursorKey=orderKey(cursor.turnId);
       conditions.push('(' + effectiveTime + ' ' + op + ' $cursorTime OR (' + effectiveTime + ' = $cursorTime AND orderKey ' + op + ' $cursorKey))');
     }
     const rows = await db.rows('SELECT ' + turnFields + ', ' + effectiveTime + ' AS eventTime FROM tsp' +
       (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY eventTime ' + direction + ', orderKey ' + direction + ' LIMIT $count;', vars);
     const { records, more } = bounded(rows.map(row=>{
-      const {eventTime:time,...record}=row as {eventTime:string};
+      const {eventTime:time,...record}=row as {eventTime:number};
       const decoded=decodeTurn(record);
-      if(time!==eventTime(decoded)) throw new Error('Invalid effective time.');
+      if(!Number.isSafeInteger(time) || time!==Date.parse(eventTime(decoded))) throw new Error('Invalid effective time.');
       return decoded;
     }), q.limit);
     return { records, nextBeforeTurnId: more ? records.at(-1)!.turnId : null };
