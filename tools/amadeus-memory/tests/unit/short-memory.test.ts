@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayKey, dayStart, selectedDays, shiftDay } from '../src/short-memory/dates.ts';
-import { getShortMemorySchema, diarySchema } from '../src/short-memory/protocol.ts';
-import { taskTimeRange } from '../src/task-summary/time.ts';
-import { renderShortMemory } from '../src/short-memory/render.ts';
-import type { DayMemory } from '../src/short-memory/render.ts';
-import { buildTurn, eventTime, normalizeIdentifiedTurn } from '../src/tsp/time.ts';
+import { dayKey, dayStart, selectedDays, shiftDay } from '../../src/short-memory/dates.ts';
+import { getShortMemorySchema, diarySchema } from '../../src/short-memory/protocol.ts';
+import { taskTimeRange } from '../../src/task-summary/time.ts';
+import { renderShortMemory } from '../../src/short-memory/render.ts';
+import type { DayMemory } from '../../src/short-memory/render.ts';
+import { buildTurn, eventTime, normalizeIdentifiedTurn } from '../../src/tsp/time.ts';
 
 test('Calendar days follow the memory zone, not the container UTC clock', () => {
   assert.equal(dayKey(Date.parse('2026-12-08T16:00:00Z'),'Asia/Shanghai'),'2026-12-09');

@@ -23,6 +23,7 @@ services:
     build: .
     environment:
       LOCAL_API_KEY: ${LOCAL_API_KEY:?Set LOCAL_API_KEY}
+      MEMORY_ENV: ${MEMORY_ENV:-production}
       ADMIN_PUBLIC_ORIGIN: ${ADMIN_PUBLIC_ORIGIN:-}
       ADMIN_LAN_IP: ${ADMIN_LAN_IP:-}
       MEMORY_TIME_ZONE: ${MEMORY_TIME_ZONE:-Asia/Shanghai}
@@ -30,16 +31,16 @@ services:
       SURREAL_USER: ${SURREAL_USER:?Set SURREAL_USER}
       SURREAL_PASS: ${SURREAL_PASS:?Set SURREAL_PASS}
       BIND_HOST: 0.0.0.0
-      PORT: "3182"
-      ADMIN_PORT: "3183"
+      PORT: "${PORT:-3182}"
+      ADMIN_PORT: "${ADMIN_PORT:-3183}"
     depends_on:
       surreal:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3182:3182"
-      - "127.0.0.1:3183:3183"
+      - "127.0.0.1:${PORT:-3182}:${PORT:-3182}"
+      - "127.0.0.1:${ADMIN_PORT:-3183}:${ADMIN_PORT:-3183}"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3182/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY},signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY},signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 15s
       retries: 3

@@ -22,29 +22,36 @@ docker volume inspect amadeus-memory_memory-data --format '{{.Mountpoint}}'
 
 The volume inspection is expected to succeed only after Compose has created it. On a dedicated Linux server, arrange Docker startup at boot, disable unintended sleep/hibernation, and verify SSH access and HDD mounting after reboot. Keep `.env` outside Git and restrict it to the service operator (mode 0600). Both containers use Docker's local log driver (10 MB per file, 3 files per container); the DEBUG stream reads Cordis' bounded native logger buffer. Monitor free disk space, container health and actual memory usage before setting resource limits. No GPU is required by Memory.
 
+## Routine verification
+
+`pnpm check` runs TypeScript checking and pure unit tests only. `pnpm test` compiles Node sources into checkout-local `dist/node` and executes only `tests/unit`; it does not start a service, connect to SurrealDB, call HTTP endpoints or write to the live memory directory. `pnpm test:integration` is optional focused component/runtime coverage using temporary directories and in-process Hono/Cordis; it is not full business acceptance and is not part of routine CI.
+
 ## Isolated acceptance before production
 
-The real acceptance scripts write records. `check-short.ts --disposable` writes test diaries and refuses nonempty TSP, Task or Diary tables. Run both only against a fresh, disposable Compose project before production import. Ensure no other service is bound to host ports 3182/3183. Use independent credentials and destroy only this explicitly named disposable project after reviewing its logs.
+Production and test share `compose.yaml`, the Dockerfile, service code and database schema. Select the instance with its environment file: production `.env` uses the existing project `amadeus-memory` and ports 3182/3183; `.env.test` uses `amadeus-memory-test` and ports 13182/13183. Compose isolates its network and named volume by project; use independent API and database credentials. The test instance has no LAN/public Dashboard origin or production tunnel. `MEMORY_ENV=test` is checked only by the acceptance CLI, never to select different application behavior. Both acceptance programs require `--disposable` and write synthetic records; Short Memory also refuses nonempty TSP, Task or Diary tables.
+
+Prepare `.env.test` once using the example and independent random credentials (for example, generate each secret with `openssl rand -hex 32`). Compose shell environment variables and explicit `-p` take precedence over the environment file: do not export production settings into the test shell or override the test project name. Before starting or removing a stack, verify the resolved project is `amadeus-memory-test` and the volume is `amadeus-memory-test_memory-data` (the check below does not print secrets).
 
 ```sh
-cp compose.env.example .env.acceptance
-chmod 600 .env.acceptance
-# Edit .env.acceptance with independent random credentials; do not reuse production secrets.
-docker compose -p amadeus-acceptance --env-file .env.acceptance config --quiet
-docker compose -p amadeus-acceptance --env-file .env.acceptance up -d --build --wait
-# Pipe the most recent local launch token from private container logs; do not print it.
-docker compose -p amadeus-acceptance --env-file .env.acceptance logs --no-log-prefix memory |
-  sed -n 's|^Dashboard authorization: http://127.0.0.1:3183/?token=||p' |
+cp compose.test.env.example .env.test
+chmod 600 .env.test
+# Fill LOCAL_API_KEY and SURREAL_PASS with independent random credentials.
+docker compose --env-file .env.test config --format json |
+  node -e 'const c=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const a=require("node:assert/strict"); a.equal(c.name,"amadeus-memory-test"); a.equal(c.volumes["memory-data"].name,"amadeus-memory-test_memory-data"); a.equal(c.services.memory.environment.MEMORY_ENV,"test");'
+docker compose --env-file .env.test up -d --build --wait
+# Pipe the current loopback launch token without printing it.
+docker compose --env-file .env.test logs --no-log-prefix memory |
+  sed -n 's|^Dashboard authorization: http://127\.0\.0\.1:13183/?token=||p' |
   tail -n 1 |
-  docker compose -p amadeus-acceptance --env-file .env.acceptance exec -T memory pnpm check:short
-docker compose -p amadeus-acceptance --env-file .env.acceptance exec memory pnpm check
-docker compose -p amadeus-acceptance --env-file .env.acceptance ps
-docker compose -p amadeus-acceptance --env-file .env.acceptance logs --tail=50 memory surreal | sed '/Dashboard authorization:/d'
-# Only after confirming this is the disposable acceptance project:
-docker compose -p amadeus-acceptance --env-file .env.acceptance down -v
+  docker compose --env-file .env.test exec -T memory pnpm acceptance:short
+docker compose --env-file .env.test exec memory pnpm acceptance:api
+docker compose --env-file .env.test ps
+docker compose --env-file .env.test logs --tail=50 memory surreal | sed '/Dashboard authorization:/d'
+# After reviewing the result and confirming the resolved test project and volume:
+docker compose --env-file .env.test down -v
 ```
 
-This validates the actual container image, SurrealDB integration, HTTP API and private panel routes. The scripts create disposable records; never run them against a production database or a database containing imported memories. The `down -v` command above is intentionally limited to the disposable project and its disposable volume.
+This validates the actual container image, SurrealDB integration, HTTP API and private panel routes. Never run writing acceptance against a production database or a database containing imported memories. The test Dashboard is available on the local host at http://127.0.0.1:13183/ with its own launch token. To run production, use the existing production environment and deployment procedure; no test-specific service implementation is needed.
 
 ## Prepare
 
@@ -72,7 +79,7 @@ docker compose -p amadeus-memory logs --tail=50 memory | sed '/Dashboard authori
 docker compose -p amadeus-memory exec memory node -e "fetch('http://127.0.0.1:3182/health',{headers:{Authorization:'Bearer '+process.env.LOCAL_API_KEY}}).then(async r=>{console.log('health',r.status);if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 ```
 
-On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The acceptance scripts write disposable records and validate the API, not the old JSON paths. Run them only in the isolated acceptance project above, never against production or after importing real memory. Existing pnpm test cases exercise the legacy filesystem service; a green result does not certify SurrealDB. Run pnpm typecheck and pnpm test in the ordinary checkout after migrating live mounts outside the repo (the path-filtered CI runs both; pnpm test builds both faces and current test sources before execution, including a clean frontend build). Never run it against legacy checkout-mounted assets. Docker builds the React shell with Vite and page plugins with tsdown in a build stage and serves only the authenticated HTML routes and hashed output assets. Run the real acceptance scripts inside the isolated acceptance container before production import. Production startup is checked with authenticated, read-only health and known-record reads; do not write synthetic acceptance records into the production corpus. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
+On Windows use the actual absolute backup path (Docker Desktop must be permitted to mount it). The routine `pnpm check` runs TypeScript checking and unit tests only; `pnpm test` executes only `tests/unit` and writes build output solely under checkout-local `dist/node`. The optional `pnpm test:integration` suite uses temporary fixtures and in-process components; it is not a substitute for SurrealDB acceptance. The API and Short Memory acceptance commands write disposable records and require both `--disposable` and `MEMORY_ENV=test`; run them only in the isolated Compose project selected by `.env.test` above, never against production or after importing real memory. Production startup is checked with authenticated, read-only health and known-record reads; do not write synthetic acceptance records into the production corpus. Docker builds the React shell with Vite and page plugins with tsdown in a build stage and serves only the authenticated HTML routes and hashed output assets. Run the real acceptance scripts inside the isolated acceptance container before production import. For rollback before cutover, stop the new service and resume the unchanged old service. After new production writes, the old JSON backup is stale: do not revert traffic without reconciling the new records.
 
 ## Linux backups and recovery
 
@@ -181,7 +188,7 @@ Before directing the existing tunnel to the new service:
 - Check imported counts and read several known TSPs by original Turn ID, including oldest/latest, same-session paging and metadata filters. Read the original Task UUID and compare all sources.
 - Restart memory and surreal, verify the same IDs and contents persist; test database unavailable with authenticated health and read/write calls (no false success). Restore service.
 - Verify unauthenticated API requests are rejected. Database port is not published. Host cloudflared can use http://127.0.0.1:3182 for the existing MCP route. The admin listener remains loopback-bound by default; use SSH forwarding, the explicit optional LAN binding, or the token-protected public HTTPS route.
-- Run remote acceptance from an authorized client with the same API key. Sites URL remains unchanged if the existing tunnel hostname is retained. Publish the nine-tool contract in sites-prompt.md after validating the new HTTP endpoints.
+- Verify remote authenticated health and known-record reads from an authorized client with the production API key; run writing acceptance only in the isolated test instance. Sites URL remains unchanged if the existing tunnel hostname is retained. Publish the nine-tool contract in sites-prompt.md after validating the new HTTP endpoints.
 - Follow the Linux backups and recovery section; verify restore into a separate instance before enabling the timer or retiring JSON backups. Never use docker compose down -v for routine shutdown.
 - Docker network isolation and host loopback mappings are required. Health failure does not automatically restart a running unhealthy container; use monitoring. The application starts only after DB readiness and fails closed on database errors.
 

@@ -2,4 +2,4 @@
 services:
   memory:
     ports:
-      - "${ADMIN_LAN_IP:?Set ADMIN_LAN_IP}:3183:3183"
+      - "${ADMIN_LAN_IP:?Set ADMIN_LAN_IP}:${ADMIN_PORT:-3183}:${ADMIN_PORT:-3183}"

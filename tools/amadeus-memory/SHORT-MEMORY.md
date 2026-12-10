@@ -28,16 +28,27 @@ Date range is limited to 366 days per read and the complete response to 4 MiB; s
 
 Private maintenance panel at http://127.0.0.1:3183/ uses the launch authorization URL printed by the current process (paste into address bar), redirects to / with a signed cookie. An independent random token and signing key are generated per startup; old cookies and tokens fail after restart. Optional explicitly configured HTTPS Dashboard origin has its own authorization URL for the same launch token; see DEPLOYMENT.md. No login UI. TSP List filters, Task Memory opens the same default Task response, supports explicit history/audit, a reference-only mode (includeTSP:false) with individual source reads when expansion exceeds the limit, and manual summary editing with selection of covered new TSPs (submitting compression without replacing the new list), Short Memory renders daily diary/raw views, date or inclusive range filters, and related Task links; Task List displays derived event-time spans. The Memory UI is React/TypeScript with local shadcn-style components and uses the existing authenticated routes; Short Memory is the read-only homepage (/), with Task and TSP lists at /task and /tsp. Both detail/edit dialogs are shared across the three memory pages; TSP edits use the same /tsp/write contract, preserve identity and optionally correct the event timestamp, and never refresh an existing compressed Task automatically. Task drafts can switch between recent and reference-only modes without loss; all new IDs stay visible, and newly selecting coverage requires reading that source. Existing explicit coverage can be retained or unchecked. A TSP source opens inline within the Task dialog and can be edited while its Task summary draft is preserved. Successful TSP corrections and explicit recovery reads update one normalized source record in Zustand; all Task views and coverage controls use it. Immer simplifies synchronous transitions and a single pending guard prevents overlapping detail requests. Zustand persist stores unsubmitted drafts in sessionStorage only; no automatic database writes, restored requests or persisted source snapshots. The optional storage adapter isolates browser storage exceptions, reports degraded memory-only mode for the current page, and leaves formal database operations unaffected. Reload may lose recent drafts or recover an older stored draft. On explicit close, drafts remain recoverable by reopening their record in the same tab. The database and its existing single-writer convention remain authoritative across clients. The single modal uses an inert backdrop and explicit Keyline X; no outside-click dismissal. TSP filters, Short date/range/raw filters, and each list's chronological order are URL query params; refresh reloads data without clearing filters or pagination. Dashboard defaults to descending time with ascending available. TSP chronology uses timestamp ?? createdAt with Turn ID as tie-breaker; Task chronology uses derived timeRange.end with Task UUID as tie-breaker. The admin TSP list sorts before paging. /task/list accepts optional order:'asc'|'desc' for derived chronology, where afterTaskId identifies the previous page's last Task; omitting order keeps the existing lexical UUID cursor contract for Agents. Daily display ordering does not change the Short Memory MCP contract. The derived Task time index is read on demand without persisting Task timestamps. DEBUG is a React route component at /debug. React Router owns navigation and Zustand owns dialog, detail records, drafts, actions and refresh state. `pnpm build:admin` generates the two local assets. Docker builds them automatically.
 
-Run only against a fresh isolated Compose database, no production tunnel (avoid host port conflicts):
+The full business acceptance writes disposable records and must run only against a fresh isolated Compose database. Use the same application and Compose file as production with the separate `.env.test` configuration in [DEPLOYMENT.md](DEPLOYMENT.md). The script requires `MEMORY_ENV=test` and refuses a nonempty TSP, Task or Diary database. Prepare and validate the test configuration before starting it as described there.
 
 ```sh
-docker compose -p amadeus-short-test up -d --build --wait
-docker compose -p amadeus-short-test logs --no-log-prefix memory |
-  sed -n 's|^Dashboard authorization: http://127.0.0.1:3183/?token=||p' |
+docker compose --env-file .env.test up -d --build --wait
+docker compose --env-file .env.test logs --no-log-prefix memory |
+  sed -n 's|^Dashboard authorization: http://127\.0\.0\.1:13183/?token=||p' |
   tail -n 1 |
-  docker compose -p amadeus-short-test exec -T memory node src/check-short.ts --disposable
+  docker compose --env-file .env.test exec -T memory pnpm acceptance:short
 ```
 
 The check refuses nonempty TSP, Task or Diary tables. It exercises lazy Task creation, atomic write-time association including database-triggered rollback, stale-read compression preserving later references, partial compression and field projection, daily fallback, today’s raw view despite an existing diary, range/raw reads, single-format responses, diary replacement, server-created timestamps, historical override and clearing, deterministic legacy import, Task time mapping, cross-batch/day-boundary reads, and shared private panel reads/writes. Run the ordinary API check, migration/restart and backup/restore acceptance separately; visual panel acceptance is the owner's task.
 
-After the isolated test passes, restart Memory and run the printed --verify-diary DATE command inside the same disposable container, using the newly issued loopback launch token on stdin as above. This read-only check verifies diary and Task linkage persisted. Do not rerun the writing acceptance against the now nonempty database.
+After the isolated test passes, restart the disposable services and run the read-only diary verification with the current launch token. Replace the date with the diary date reported by the acceptance output:
+
+```sh
+docker compose --env-file .env.test stop
+docker compose --env-file .env.test up -d --wait
+docker compose --env-file .env.test logs --no-log-prefix memory |
+  sed -n 's|^Dashboard authorization: http://127\.0\.0\.1:13183/?token=||p' |
+  tail -n 1 |
+  docker compose --env-file .env.test exec -T memory node dist/node/src/check-short.js --verify-diary YYYY-MM-DD  # replace with the date printed by acceptance
+```
+
+This read-only check verifies diary and Task linkage persisted. Do not rerun the writing acceptance against the now nonempty database. Destroy only this named disposable project after reviewing the result.

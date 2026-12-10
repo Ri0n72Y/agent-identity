@@ -4,6 +4,10 @@ on:
     paths:
       - 'tools/amadeus-memory/src/**'
       - 'tools/amadeus-memory/tests/**'
+      - 'tools/amadeus-memory/README.md'
+      - 'tools/amadeus-memory/DEPLOYMENT.md'
+      - 'tools/amadeus-memory/SHORT-MEMORY.md'
+      - 'tools/amadeus-memory/AGENTS.md'
       - 'tools/amadeus-memory/prompts/**'
       - 'tools/amadeus-memory/package.json'
       - 'tools/amadeus-memory/pnpm-lock.yaml'
@@ -15,6 +19,10 @@ on:
       - 'tools/amadeus-memory/compose.live.yaml'
       - 'tools/amadeus-memory/Dockerfile'
       - 'tools/amadeus-memory/compose.yaml'
+      - 'tools/amadeus-memory/compose.env.example'
+      - 'tools/amadeus-memory/compose.test.env.example'
+      - 'tools/amadeus-memory/compose.lan.yaml'
+      - 'tools/amadeus-memory/LIVE-RUNTIME.md'
       - 'tools/amadeus-memory/ops/**'
       - '.github/workflows/amadeus-memory-ci.yml'
   workflow_dispatch:
@@ -37,12 +45,15 @@ jobs:
           node-version: '26'
       - run: npm install --global pnpm@12.26.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - name: Validate Docker Compose configuration
-        run: docker compose config --quiet
+      - run: pnpm check
+      - run: pnpm build:admin
+      - run: pnpm build:host
+      - name: Validate production and test Compose configuration
+        run: |
+          docker compose --env-file compose.env.example config --format json | node -e 'const c=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const a=require("node:assert/strict"); a.equal(c.name,"amadeus-memory"); a.equal(c.volumes["memory-data"].name,"amadeus-memory_memory-data"); a.equal(c.services.memory.environment.MEMORY_ENV,"production"); a.deepEqual(c.services.memory.ports.map(p=>[String(p.published),String(p.target)]).sort(),[["3182","3182"],["3183","3183"]]);'
+          docker compose --env-file compose.test.env.example config --format json | node -e 'const c=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const a=require("node:assert/strict"); a.equal(c.name,"amadeus-memory-test"); a.equal(c.volumes["memory-data"].name,"amadeus-memory-test_memory-data"); a.equal(c.services.memory.environment.MEMORY_ENV,"test"); a.deepEqual(c.services.memory.ports.map(p=>[String(p.published),String(p.target)]).sort(),[["13182","13182"],["13183","13183"]]);'
         env:
-          LOCAL_API_KEY: ci-local-api-key
+          LOCAL_API_KEY: ci-local-api-key-for-config-validation
           SURREAL_USER: root
           SURREAL_PASS: ci-surreal-password
       - name: Validate backup script syntax

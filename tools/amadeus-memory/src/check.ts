@@ -2,35 +2,19 @@ import axios from 'axios';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { readRuntimeConfig, secret } from './config.ts';
+import { readRuntimeConfig } from './config.ts';
 import { createClient } from './client.ts';
 import { packageRoot } from './runtime/paths.ts';
 
-function remoteOrigin(args: string[]): string | undefined {
-  if (!args.length) return;
-  assert(args.length === 2 && args[0] === '--remote', 'Usage: pnpm run check [--remote HTTPS_ORIGIN]');
-  const url = new URL(args[1]);
-  assert(url.protocol === 'https:' && !url.username && !url.password &&
-    url.pathname === '/' && !url.search && !url.hash, 'Expected an HTTPS origin.');
-  return url.origin;
-}
-
-async function check(remote?: string) {
+async function check() {
+  assert.deepEqual(process.argv.slice(2), ['--disposable'], 'Run only with the disposable acceptance command.');
+  assert.equal(process.env.MEMORY_ENV, 'test', 'Use the isolated .env.test environment; production is not a test target.');
   const config = readRuntimeConfig();
-  const origin = remote ?? 'http://' + '127.0.0.1' + ':' + config.port;
-  const useAccess = !!remote && (process.env.CF_ACCESS_CLIENT_ID !== undefined || process.env.CF_ACCESS_CLIENT_SECRET !== undefined);
-  const cloudflare: Record<string, string> = useAccess ? {
-    'CF-Access-Client-Id': secret('CF_ACCESS_CLIENT_ID'),
-    'CF-Access-Client-Secret': secret('CF_ACCESS_CLIENT_SECRET'),
-  } : {};
+  const origin = 'http://127.0.0.1:' + config.port;
   const auth = { Authorization: 'Bearer ' + config.key };
   const denied = (status: number) => assert([401, 403, 302, 303, 307, 308].includes(status), 'Expected auth rejection; got ' + status);
   denied((await createClient(origin).get('/health')).status);
-  if (useAccess) {
-    denied((await createClient(origin, cloudflare).get('/health')).status);
-    denied((await createClient(origin, auth).get('/health')).status);
-  }
-  const client = createClient(origin, { ...cloudflare, ...auth });
+  const client = createClient(origin, auth);
   const health = await client.get('/health');
   assert(health.status === 200 && health.data.ok === true, 'Authenticated health check failed.');
   console.log('PASS: authentication');
@@ -72,7 +56,7 @@ async function check(remote?: string) {
     name: 'task_summary',
     prompt: await readFile(new URL('prompts/task_summary.md', packageRoot), 'utf8'),
   });
-  denied((await createClient(origin, cloudflare).post('/prompt/get', { name: 'task_summary' })).status);
+  denied((await createClient(origin).post('/prompt/get', { name: 'task_summary' })).status);
   console.log('PASS: standard Task Summary prompt');
   const input = { summary: '我验证了 Task Summary。', summarized: [turnId, nextStored.turnId], new: [] };
   const { taskId } = await call('/task/set', input);
@@ -86,12 +70,12 @@ async function check(remote?: string) {
   assert.equal((await call('/task/set', revisedTask)).taskId, taskId);
   assert.deepEqual(await call('/task/get', { taskId, includeTSP: false }), revisedTask);
   assert.deepEqual((await call('/tsp/get', { turnId })).records, [revisedStored]);
-  denied((await createClient(origin, cloudflare).post('/task/get', { taskId })).status);
+  denied((await createClient(origin).post('/task/get', { taskId })).status);
   console.log('PASS: Task Summary API round-trip and independent replacement: ' + taskId);
 }
 
 try {
-  await check(remoteOrigin(process.argv.slice(2)));
+  await check();
 } catch (error) {
   // Axios errors contain request headers; never dump the error object.
   if (axios.isAxiosError(error)) console.error('HTTP request failed:', error.code ?? 'network error');

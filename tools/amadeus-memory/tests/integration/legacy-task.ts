@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { debug } from '../src/debug.ts';
-import type { DebugLog } from '../src/debug.ts';
-import { FileError } from '../src/filesystem/types.ts';
-import type { FileSystemService } from '../src/filesystem/types.ts';
-import type { TspService } from '../src/tsp/service.ts';
-import { getTaskSummarySchema, taskSummarySchema, replaceTaskSummarySchema, taskRefs, convertLegacyTask, projectTask, expandedTaskLists } from '../src/task-summary/protocol.ts';
-import type { GetTaskSummary, TaskSummary, ReplaceTaskSummary, TaskRead } from '../src/task-summary/protocol.ts';
+import { debug } from '../../src/debug.ts';
+import type { DebugLog } from '../../src/debug.ts';
+import { FileError } from '../../src/filesystem/types.ts';
+import type { FileSystemService } from '../../src/filesystem/types.ts';
+import type { TspService } from '../../src/tsp/service.ts';
+import { getTaskSummarySchema, taskSummarySchema, replaceTaskSummarySchema, taskRefs, convertLegacyTask, projectTask, expandedTaskLists } from '../../src/task-summary/protocol.ts';
+import type { GetTaskSummary, TaskSummary, ReplaceTaskSummary, TaskRead } from '../../src/task-summary/protocol.ts';
 
 const directory = 'task-summary';
 const recordPath = (taskId: string) => directory + '/' + taskId.toLowerCase() + '.json';

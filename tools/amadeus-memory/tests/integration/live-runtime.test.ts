@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { Context,FiberState,type Fiber } from '@deepseek-ai/cordis';
 import Loader from '@deepseek-ai/cordis-plugin-loader';
-import { dispatch } from '../src/runtime/http.ts';
-import { reconcileEntries } from '../src/runtime/host-reload.ts';
-import { readHostBuild,hostDir } from '../src/runtime/host-build.ts';
+import { dispatch } from '../../src/runtime/http.ts';
+import { reconcileEntries } from '../../src/runtime/host-reload.ts';
+import { readHostBuild,hostDir } from '../../src/runtime/host-build.ts';
 
 function component(version:string) {
   return `export const name='test-admin';
