@@ -162,7 +162,9 @@ export function createCatalog(db: Database) {
     const diaries = [];
     let bytes = 0;
     for (const group of batches(dates, 20)) {
-      const rows = await db.rows('SELECT date, summary FROM diary WHERE date IN $dates;', {dates:group});
+      // SurrealDB 4's JSON RPC can serialize a calendar date as UTC midnight.
+      // Project it as a plain date string before applying the public schema.
+      const rows = await db.rows('SELECT <string> (<date> date) AS date, summary FROM diary WHERE date IN $dates;', {dates:group});
       for (const row of rows) {
         const diary = diarySchema.parse(row);
         bytes += Buffer.byteLength(JSON.stringify(diary));
