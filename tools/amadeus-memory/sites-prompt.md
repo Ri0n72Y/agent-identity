@@ -18,7 +18,7 @@ Use the following English text verbatim as the top-level MCP tool descriptions f
 | `get_task` | Recall a body of work through its existing summary and experiences not yet compressed. Select the original records when I need to revisit their details. |
 | `list_tasks` | Find the bodies of work I have already recorded and their Task IDs, so I can return to them or continue recording related experiences. |
 | `get_short_memory` | Recover yesterday's diary and today's experiences. Revisit a particular day or range of days, choosing the original experiences when needed. If a past day has experiences but no diary, write a brief diary for that day with set_diary when needsDiary is true. |
-| `set_diary` | Leave my future self a brief diary of a day, drawing on the experiences of that day. Save it under its date; I can revisit and revise it later. |
+| `set_diary` | Leave my future self a brief diary of a day, drawing on the experiences of that day. Reflect on the day as a whole, leaving a short Reflection section with bullet points for insights worth remembering that the diary itself does not capture. Save it under its date; I can revisit and revise it later. |
 
 For `write_tsp.summary`, use the parameter description: "A first-person memory note for my future self, at most 16 KiB UTF-8." The note's writing purpose is defined by the tool description above.
 
