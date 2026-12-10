@@ -41,7 +41,7 @@ async function check(remote?: string) {
     return response.data;
   }
   const sessionId = 'check-' + randomUUID();
-  const metadata = { source: 'acceptance', project: sessionId, timestamp: '2026-12-07T07:49:00.000Z' };
+  const metadata = { source: sessionId, timestamp: '2026-12-07T07:49:00.000Z' };
   const record = { sessionId, turn: 7, summary: '我验证了 TSP 读写。', ...metadata };
   const turnId = (await call('/tsp/write', record)).turnId;
   const stored = (await call('/tsp/get', { turnId })).records[0];
@@ -63,9 +63,9 @@ async function check(remote?: string) {
   assert.equal((await client.post('/tsp/get', { sessionId, turn: 8 })).status, 404);
   assert.equal((await client.post('/tsp/write', { ...record, source: 'conflicting-source' })).status, 409);
   assert.equal((await client.post('/files/read', { path: '.' })).status, 404);
-  const filtered = await call('/tsp/get', { project: sessionId, source: 'acceptance', from: metadata.timestamp, limit: 1 });
+  const filtered = await call('/tsp/get', { source: sessionId, from: metadata.timestamp, limit: 1 });
   assert.deepEqual(filtered, { records: [nextStored], nextBeforeTurn: null, nextBeforeTurnId: nextStored.turnId });
-  assert.deepEqual((await call('/tsp/get', { project: sessionId, beforeTurnId: filtered.nextBeforeTurnId })).records, [revisedStored]);
+  assert.deepEqual((await call('/tsp/get', { source: sessionId, beforeTurnId: filtered.nextBeforeTurnId })).records, [revisedStored]);
   console.log('PASS: TSP API round-trip, stable IDs, metadata preservation and filtered pagination: ' + sessionId);
   const prompt = await call('/prompt/get', { name: 'task_summary' });
   assert.deepEqual(prompt, {

@@ -9,20 +9,17 @@ import type { SortOrder } from '../../../short-memory/protocol.ts';
 import { readOrder, usePagination, Pagination, TimeOrder, ReadResult } from '../../../admin/ui/pages/shared.tsx';
 import type { PageProps } from '../../../admin/ui/pages/shared.tsx';
 
-type FilterOptions = { project:string[]; source:string[] };
-const emptyOptions:FilterOptions = {project:[],source:[]};
+type FilterOptions = { source:string[] };
+const emptyOptions:FilterOptions = {source:[]};
 type Criteria = FilterOptions & { sessionId: string; from: string; to: string };
 const emptyCriteria: Criteria = {...emptyOptions,sessionId:'',from:'',to:''};
-const choiceLabels = [['project','项目'],['source','来源']] as const;
 const textLabels = [['sessionId','Session ID'],['from','起始日期（UTC）'],['to','截止日期（UTC，不含）']] as const;
 type TextField = typeof textLabels[number][0];
-type ChoiceField = typeof choiceLabels[number][0];
 
 /** @summary Derive applied TSP filters from the URL, including back/forward navigation. */
 export default function TspPage(props: PageProps) {
   const [params,setParams] = useSearchParams();
   const criteria=useMemo<Criteria>(()=>({
-    project:[...new Set(params.getAll('project').filter(Boolean))],
     source:[...new Set(params.getAll('source').filter(Boolean))],
     sessionId:params.get('sessionId')??'', from:params.get('from')??'', to:params.get('to')??'',
   }),[params]);
@@ -33,10 +30,8 @@ export default function TspPage(props: PageProps) {
   const key = JSON.stringify([criteria,order]);
   return <TspResults key={key} {...props} criteria={criteria} options={options} order={order} onOrder={next=>{const updated=new URLSearchParams(params);updated.set('order',next);setParams(updated);}} onApply={next => {
     const updated = new URLSearchParams(params);
-    for (const [field] of choiceLabels) {
-      updated.delete(field);
-      for(const value of next[field]) updated.append(field,value);
-    }
+    updated.delete('source');
+    for(const value of next.source) updated.append('source',value);
     for (const [field] of textLabels) {
       if (next[field]) updated.set(field,next[field]); else updated.delete(field);
     }
@@ -49,12 +44,12 @@ function TspResults({ onOpen, refresh, criteria, options, onApply, order, onOrde
   const [draft,setDraft] = useState(criteria);
   const [error,setError] = useState('');
   const paging = usePagination();
-  const {project,source,sessionId,from,to} = criteria;
+  const {source,sessionId,from,to} = criteria;
   const load = useCallback((signal: AbortSignal) => post('/memory/tsp/list', {
-    project,source,...(sessionId?{sessionId}:{}),
+    source,...(sessionId?{sessionId}:{}),
     ...(from?{from:from+'T00:00:00Z'}:{}),...(to?{to:to+'T00:00:00Z'}:{}),
     order, limit:10, ...(paging.cursor ? { beforeTurnId:paging.cursor } : {}),
-  },signal), [project,source,sessionId,from,to,order,paging.cursor,refresh]);
+  },signal), [source,sessionId,from,to,order,paging.cursor,refresh]);
   const state = useRead(load);
   function apply(event: FormEvent) {
     event.preventDefault();
@@ -62,7 +57,7 @@ function TspResults({ onOpen, refresh, criteria, options, onApply, order, onOrde
     if(cleaned.from && cleaned.to && cleaned.from >= cleaned.to) { setError('起始日期必须早于截止日期。'); return; }
     setError(''); paging.reset(); setDraft(cleaned); onApply(cleaned);
   }
-  return <TspPageView draft={draft} error={error} options={options} order={order} onOrder={onOrder} onTextChange={(k,v) => setDraft(d => ({...d,[k]:v}))} onChoiceChange={(k,v)=>setDraft(d=>({...d,[k]:v}))}
+  return <TspPageView draft={draft} error={error} options={options} order={order} onOrder={onOrder} onTextChange={(k,v) => setDraft(d => ({...d,[k]:v}))} onSourceChange={source=>setDraft(d=>({...d,source}))}
     onApply={apply} onClear={() => { setDraft(emptyCriteria); setError(''); paging.reset(); onApply(emptyCriteria); }}>
     <ReadResult state={state}>{data => <>
       <p className="muted">本页 {data.records.length} 条记录 · 按有效经历时间</p>
@@ -73,17 +68,17 @@ function TspResults({ onOpen, refresh, criteria, options, onApply, order, onOrde
 }
 
 type TspPageViewProps = {
-  draft: Criteria; error: string; options:ReadState<FilterOptions>; order:SortOrder; onOrder:(order:SortOrder)=>void; onTextChange: (field: TextField, value: string) => void; onChoiceChange:(field:ChoiceField,value:string[])=>void;
+  draft: Criteria; error: string; options:ReadState<FilterOptions>; order:SortOrder; onOrder:(order:SortOrder)=>void; onTextChange: (field: TextField, value: string) => void; onSourceChange:(value:string[])=>void;
   onApply: (event: FormEvent) => void; onClear: () => void; children: ReactNode;
 };
 /** @summary TSP filter controls and result layout. */
-function TspPageView({ draft,error,options,order,onOrder,onTextChange,onChoiceChange,onApply,onClear,children }: TspPageViewProps) {
+function TspPageView({ draft,error,options,order,onOrder,onTextChange,onSourceChange,onApply,onClear,children }: TspPageViewProps) {
   const values=options.data??emptyOptions;
   return <div className="stack">
     <Card><CardContent><form onSubmit={onApply}>
       <FieldGroup className="filter-fields">
-        {choiceLabels.map(([key,label])=><MultiSelect key={key} label={label} values={values[key]} selected={draft[key]}
-          loading={options.loading} onChange={next=>onChoiceChange(key,next)}/>)}
+        <MultiSelect label="来源" values={values.source} selected={draft.source}
+          loading={options.loading} onChange={onSourceChange}/>
         {textLabels.map(([key,label]) => <Field key={key} data-invalid={Boolean(error) && (key === 'from' || key === 'to')}>
           <FieldLabel htmlFor={'filter-' + key}>{label}</FieldLabel>
           <Input id={'filter-' + key} type={key === 'from' || key === 'to' ? 'date' : 'text'} value={draft[key]}

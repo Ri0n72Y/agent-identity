@@ -11,7 +11,7 @@ export type OpenRecord = (ref: MemoryRef) => void;
 
 /** Human-readable metadata without guessing missing origin. */
 export function turnOrigin(record: StoredTurn) {
-  return [record.project ?? '未知项目', record.source ?? '未知来源', '第 '+record.turn+' 轮'].join(' · ');
+  return [record.source ?? '未知来源', '第 '+record.turn+' 轮'].join(' · ');
 }
 
 export function turnTime(record:StoredTurn,timeZone?:string) {

@@ -49,11 +49,11 @@ for (const table of ['tsp','task_summary','diary']) {
   assert.deepEqual(await db.rows('SELECT id FROM ' + table + ' LIMIT 1;'), [], 'Refusing to change a nonempty database.');
 }
 const today = dayKey(Date.now(),config.memoryTimeZone), yesterday = shiftDay(today,-1), before = shiftDay(today,-2);
-const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', project: 'Test A', source:'Harness A', timestamp: dayStart(before,config.memoryTimeZone) };
+const first = { sessionId: 'short-acceptance', turn: 1, summary: 'FIRST RAW', source:'Harness A', timestamp: dayStart(before,config.memoryTimeZone) };
 const a = (await call('/tsp/write', first)).turnId;
-const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', project: 'Test B', source:'Harness B', timestamp: dayStart(yesterday,config.memoryTimeZone) })).turnId;
+const b = (await call('/tsp/write', { ...first, turn: 2, summary: 'SECOND RAW', source:'Harness B', timestamp: dayStart(yesterday,config.memoryTimeZone) })).turnId;
 const started=Date.now();
-const c = (await call('/tsp/write', {sessionId:first.sessionId,project:first.project,turn:3,summary:'THIRD RAW'})).turnId;
+const c = (await call('/tsp/write', {sessionId:first.sessionId,turn:3,summary:'THIRD RAW'})).turnId;
 const live=(await call('/tsp/get',{turnId:c})).records[0];
 assert.equal(live.timestamp,null);
 assert.equal(live.createdAt,live.updatedAt);
@@ -65,6 +65,10 @@ const legacy={sessionId:first.sessionId,turn:4,summary:'UNKNOWN TIME',source:nul
 assert.equal(await importTurn(db,legacy),true);
 assert.equal(await importTurn(db,legacy),false);
 const legacyStored=normalizeIdentifiedTurn(legacy);
+assert.equal('project' in legacyStored,false);
+await call('/tsp/write',{sessionId:first.sessionId,turn:100,summary:'REJECTED',project:'obsolete'},400);
+await call('/tsp/get',{project:'obsolete'},400);
+await call('/short-memory/get',{view:'project'},400);
 const legacyId=legacy.turnId;
 assert.deepEqual((await call('/tsp/get',{turnId:legacyId})).records,[legacyStored]);
 assert.deepEqual((await call('/tsp/get',{from:legacyStored.createdAt,to:new Date(Date.parse(legacyStored.createdAt)+1).toISOString()})).records,[legacyStored]);
@@ -177,18 +181,18 @@ assert.equal((await call('/task/list',{limit:1,afterTaskId:tasks.nextAfterTaskId
 assert.equal((await createClient(adminOrigin,{Host:'other.example'}).get('/')).status,403);
 assert.equal((await admin.get('/')).status,200);
 assert.equal((await admin.get('/debug')).status,200);
-assert.equal((await admin.get('/tsp?project=Test+A')).status,200);
+assert.equal((await admin.get('/tsp?source=Harness+A')).status,200);
 assert.equal((await admin.get('/task')).status,200);
-assert.equal((await admin.post('/memory/tsp/list',{project:['Test B']})).data.records[0].turnId,b);
+assert.equal((await admin.post('/memory/tsp/list',{source:['Harness B']})).data.records[0].turnId,b);
 // All distinct labels, independent of page limits and current filters.
-// Multiple records have Test A; older records include null metadata.
+// Multiple records share Harness A; older records include null metadata.
 const filters=await admin.post('/memory/tsp/filters',{});
 assert.equal(filters.status,200);
-assert.deepEqual(filters.data,{project:['Test A','Test B'],source:['Harness A','Harness B']});
-const selected=await admin.post('/memory/tsp/list',{project:['Test B'],source:['Harness B']});
+assert.deepEqual(filters.data,{source:['Harness A','Harness B']});
+const selected=await admin.post('/memory/tsp/list',{source:['Harness B'],sessionId:first.sessionId});
 assert.equal(selected.status,200);
 assert.deepEqual(selected.data.records.map((r:{turnId:string})=>r.turnId),[b]);
-const multi={project:['Test A','Test B'],source:['Harness A','Harness B'],from:first.timestamp,to:new Date(Date.parse(dayStart(yesterday,config.memoryTimeZone))+1).toISOString(),order:'asc',limit:1};
+const multi={source:['Harness A','Harness B'],from:first.timestamp,to:new Date(Date.parse(dayStart(yesterday,config.memoryTimeZone))+1).toISOString(),order:'asc',limit:1};
 const multiFirst=await admin.post('/memory/tsp/list',multi);
 assert.equal(multiFirst.status,200);
 assert.deepEqual(multiFirst.data.records.map((r:{turnId:string})=>r.turnId),[a]);
@@ -196,9 +200,9 @@ const multiNext=await admin.post('/memory/tsp/list',{...multi,beforeTurnId:multi
 assert.equal(multiNext.status,200);
 assert.deepEqual(multiNext.data.records.map((r:{turnId:string})=>r.turnId),[b]);
 assert.equal(multiNext.data.nextBeforeTurnId,null);
-assert.equal((await admin.post('/memory/tsp/list',{project:['Test A'],source:['Harness B']})).data.records.length,0);
-assert.equal((await admin.post('/memory/tsp/list',{project:'Test B'})).status,400);
-assert.deepEqual((await admin.post('/memory/tsp/list',{project:[],source:[]})).data,(await admin.post('/memory/tsp/list',{})).data);
+assert.equal((await admin.post('/memory/tsp/list',{source:['Harness B'],sessionId:'missing-session'})).data.records.length,0);
+assert.equal((await admin.post('/memory/tsp/list',{source:'Harness B'})).status,400);
+assert.deepEqual((await admin.post('/memory/tsp/list',{source:[]})).data,(await admin.post('/memory/tsp/list',{})).data);
 assert.equal((await anonymous.post('/memory/tsp/filters',{})).status,401);
 assert.equal((await client.post('/memory/tsp/filters',{})).status,404);
 // Reproduce historical rows whose valid time is not stored in canonical ISO

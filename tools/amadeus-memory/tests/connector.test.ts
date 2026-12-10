@@ -20,7 +20,7 @@ import { createAdminApp } from '../src/admin/app.ts';
 import { createAdminCredentials } from '../src/admin/auth.ts';
 
 const key = 'test-key-'.repeat(4);
-const unknownMetadata = { source: null, project: null, timestamp: null };
+const unknownMetadata = { source: null, timestamp: null };
 
 async function fixture(t: TestContext, log?: DebugLog) {
   const dir = await mkdtemp(join(tmpdir(), 'memory-'));
@@ -408,7 +408,7 @@ test('The standard Task Summary prompt is available only through its fixed authe
 test('TSP metadata survives old writes and restart, supports filtered recovery, and never fabricates event time', async t => {
   const { root, call, post } = await fixture(t);
   const base = { sessionId: 'origin-a', turn: 1, summary: 'first' };
-  const metadata = { source: 'chatgpt', project: 'Amadeus', timestamp: '2026-12-07T15:49:00+08:00' };
+  const metadata = { source: 'chatgpt', timestamp: '2026-12-07T15:49:00+08:00' };
   const id = (await call('/tsp/write', { ...base, ...metadata })).turnId;
   const expected=(await call('/tsp/get',{turnId:id})).records[0];
   assert.deepEqual(expected,{...base,...metadata,timestamp:'2026-12-07T07:49:00.000Z',turnId:id,createdAt:expected.createdAt,updatedAt:expected.createdAt});
@@ -420,25 +420,25 @@ test('TSP metadata survives old writes and restart, supports filtered recovery, 
   assert.ok(changed.updatedAt>=expected.updatedAt);
   assert.equal((await post('/tsp/write', { ...base, source: 'dsh' })).status, 409);
   assert.equal((await post('/tsp/write', { ...base, timestamp: '2026-12-07T15:49:00' })).status, 400);
-  const second = { sessionId: 'origin-b', turn: 1, summary: 'second', source: 'dsh', project: 'Amadeus', timestamp: '2026-12-08T00:00:00Z' };
+  const second = { sessionId: 'origin-b', turn: 1, summary: 'second', source: 'dsh', timestamp: '2026-12-08T00:00:00Z' };
   const secondId = (await call('/tsp/write', second)).turnId;
-  const unknown = { sessionId: 'origin-c', turn: 1, summary: 'unknown', project: 'Amadeus' };
+  const unknown = { sessionId: 'origin-c', turn: 1, summary: 'unknown', source:'chatgpt' };
   const unknownId = (await call('/tsp/write', unknown)).turnId;
-  await call('/tsp/write', { sessionId: 'outside', turn: 1, summary: 'unrelated', project: 'Other', source: 'chatgpt' });
-  const page = await call('/tsp/get', { project: 'Amadeus', limit: 1 });
+  await call('/tsp/write', { sessionId: 'outside', turn: 1, summary: 'unrelated', source: 'outside' });
+  const page = await call('/tsp/get', { source: 'chatgpt', limit: 1 });
   assert.equal(page.records[0].turnId, unknownId);
   assert.equal(page.records[0].timestamp, null);
   assert.equal(page.nextBeforeTurnId, unknownId);
   const live=page.records[0];
   assert.equal(eventTime(live),live.createdAt);
-  assert.deepEqual((await call('/tsp/get',{project:'Amadeus',from:live.createdAt,to:new Date(Date.parse(live.createdAt)+1).toISOString()})).records.map((r:{turnId:string})=>r.turnId),[unknownId]);
+  assert.deepEqual((await call('/tsp/get',{source:'chatgpt',from:live.createdAt,to:new Date(Date.parse(live.createdAt)+1).toISOString()})).records.map((r:{turnId:string})=>r.turnId),[unknownId]);
   assert.equal((await post('/tsp/write',{...base,createdAt:live.createdAt})).status,400);
-  const older = await call('/tsp/get', { project: 'Amadeus', beforeTurnId: page.nextBeforeTurnId, limit: 2 });
-  assert.deepEqual(older.records.map((r: { turnId: string }) => r.turnId), [id, secondId]);
+  const older = await call('/tsp/get', { source: 'chatgpt', beforeTurnId: page.nextBeforeTurnId, limit: 2 });
+  assert.deepEqual(older.records.map((r: { turnId: string }) => r.turnId), [id]);
   assert.equal(older.nextBeforeTurnId, null);
-  const timeQuery = { project: 'Amadeus', from: '2026-12-07T07:49:00Z', to: '2026-12-08T00:00:00Z' };
+  const timeQuery = { from: '2026-12-07T07:49:00Z', to: '2026-12-08T00:00:00Z' };
   assert.deepEqual((await call('/tsp/get', timeQuery)).records, [changed]);
-  assert.deepEqual((await call('/tsp/get', { source: 'dsh', project: 'Amadeus' })).records.map((r: { turnId: string }) => r.turnId), [secondId]);
+  assert.deepEqual((await call('/tsp/get', { source: 'dsh' })).records.map((r: { turnId: string }) => r.turnId), [secondId]);
   assert.equal((await post('/tsp/get', { from: '2026-12-08T00:00:00Z', to: '2026-12-07T00:00:00Z' })).status, 400);
   assert.equal((await post('/tsp/get', { limit: 1 })).status, 400);
   const reopened = await createTspService(await createFileSystem(root));
@@ -451,7 +451,7 @@ test('TSP metadata survives old writes and restart, supports filtered recovery, 
   assert.equal(cleared.createdAt,live.createdAt);
   assert.equal(cleared.timestamp,null);
   assert.equal(eventTime(cleared),live.createdAt);
-  assert.deepEqual((await reopened.get({ source: 'chatgpt', project: 'Amadeus' })).records.map(r => r.turnId), [id, unknownId]);
+  assert.deepEqual((await reopened.get({ source: 'chatgpt' })).records.map(r => r.turnId), [id, unknownId]);
 });
 
 // LAN is intentionally HTTP on a trusted private network. Its launch credential
