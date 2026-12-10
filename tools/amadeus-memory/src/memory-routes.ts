@@ -4,7 +4,7 @@ import { zValidator } from '@hono/zod-validator';
 import { debug } from './debug.ts';
 import type { DebugLog } from './debug.ts';
 import type { TspService } from './tsp/service.ts';
-import { recordSchema, getSchema } from './tsp/protocol.ts';
+import { writeTspSchema, getSchema } from './tsp/protocol.ts';
 import type { TaskSummaryService } from './task-summary/service.ts';
 import { getTaskSummarySchema, setTaskSummarySchema } from './task-summary/protocol.ts';
 import type { ShortMemoryService } from './short-memory/service.ts';
@@ -22,7 +22,7 @@ export function createTspRoutes(tsp: TspService, log: DebugLog = debug) {
   function logValidationFailure(result: { success: boolean }, c: Context<TspEnv>): void {
     if (!result.success) trace(c.get('requestId'))('http.validation_failed', { status: 400 });
   }
-  app.post('/tsp/write', zValidator<typeof recordSchema, 'json', TspEnv, string, typeof logValidationFailure>('json', recordSchema, logValidationFailure), async c => {
+  app.post('/tsp/write', zValidator<typeof writeTspSchema, 'json', TspEnv, string, typeof logValidationFailure>('json', writeTspSchema, logValidationFailure), async c => {
     const turnId = await tsp.write(c.req.valid('json'), trace(c.get('requestId')));
     return c.json({ ok: true, turnId });
   });

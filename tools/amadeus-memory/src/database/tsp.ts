@@ -2,11 +2,12 @@ import { FileError } from '../filesystem/types.ts';
 import type { DebugLog } from '../debug.ts';
 import type { Database } from './surreal.ts';
 import type { WriteState } from './write-state.ts';
-import { recordSchema, getSchema, maxTspSummaryBytes } from '../tsp/protocol.ts';
+import { writeTspSchema, getSchema, maxTspSummaryBytes } from '../tsp/protocol.ts';
 import type { StoredTurn } from '../tsp/protocol.ts';
 import { buildTurn } from '../tsp/time.ts';
 import type { TspPage,TspService } from '../tsp/service.ts';
-import { maxPage,checkSize,orderKey,turnFields,timeCondition,decodeTurn } from './memory.ts';
+import { taskSummarySchema, taskRefs } from '../task-summary/protocol.ts';
+import { maxPage,checkSize,orderKey,turnFields,timeCondition,decodeTurn,taskFields,batches } from './memory.ts';
 
 function page(rows: StoredTurn[], limit: number, metadata: boolean): TspPage {
   const records: StoredTurn[] = [];
@@ -35,9 +36,9 @@ export function createTsp(db:Database,state:WriteState,debug:DebugLog):TspServic
   }
   const tsp: TspService = {
     async write(input, log = debug) {
-      const parsed = recordSchema.safeParse(input);
+      const parsed = writeTspSchema.safeParse(input);
       if (!parsed.success) throw new FileError(400, 'Invalid TSP arguments.');
-      const original = parsed.data;
+      const {taskIds=[],...original} = parsed.data;
       if (Buffer.byteLength(original.summary, 'utf8') > maxTspSummaryBytes) throw new FileError(413, 'TSP summary exceeds 16 KiB; compress before writing.');
       return serialize(async () => {
         const previous = await bySession(original.sessionId, original.turn);
@@ -46,14 +47,32 @@ export function createTsp(db:Database,state:WriteState,debug:DebugLog):TspServic
         // Reserve before the write: an uncertain outcome must never reuse an ID.
         const turnId = previous?.turnId ?? allocateTurnId();
         const record = buildTurn(original, turnId, previous);
-        if (record === previous) return turnId;
-        const bytes = checkSize(record);
-        log('tsp.write.begin', { turnId, bytes });
-        const verb = previous ? 'UPDATE' : 'CREATE';
-        const write = verb + ' type::record("tsp", $id) CONTENT $data RETURN NONE;';
-        const vars = { id: turnId, data: { ...record, orderKey: orderKey(turnId) } };
-        await db.query(write, vars);
-        log('tsp.write.complete', { turnId, bytes });
+        // The shared writer owns both types of mutation. Validate all target
+        // Tasks before persisting anything, even on an identical TSP retry.
+        const statements:string[]=[];
+        const vars:Record<string,unknown>={};
+        const bytes=checkSize(record);
+        if(record!==previous) {
+          statements.push((previous?'UPDATE':'CREATE')+' type::record("tsp", $id) CONTENT $data RETURN NONE;');
+          vars.id=turnId; vars.data={...record,orderKey:orderKey(turnId)};
+        }
+        for(const group of batches(taskIds,100)) {
+          const tasks=(await db.rows('SELECT '+taskFields+' FROM task_summary WHERE taskId IN $ids;', {ids:group})).map(row=>taskSummarySchema.parse(row));
+          if(tasks.length!==group.length) throw new FileError(422,'Referenced Task does not exist.');
+          for(const task of tasks) {
+            if(taskRefs(task).includes(turnId)) continue;
+            const next={...task,new:[...task.new,turnId]};
+            checkSize(next);
+            const index=statements.length;
+            statements.push('UPDATE type::record("task_summary", $task'+index+') SET `new` = $refs'+index+' RETURN NONE;');
+            vars['task'+index]=task.taskId; vars['refs'+index]=next.new;
+          }
+        }
+        if(!statements.length) return turnId;
+        log('tsp.write.begin',{turnId,bytes,tasks:taskIds.length});
+        // One native transaction commits the TSP and all reference updates together.
+        await db.query(statements.length===1?statements[0]:'BEGIN TRANSACTION; '+statements.join(' ')+' COMMIT TRANSACTION;',vars);
+        log('tsp.write.complete',{turnId,bytes,tasks:taskIds.length});
         return turnId;
       });
     },

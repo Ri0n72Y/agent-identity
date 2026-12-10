@@ -3,7 +3,7 @@ import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
 import { getSchema, migrationRecordSchema, recordSchema, storedRecordSchema, unknownMetadata, maxTspSummaryBytes } from './protocol.ts';
-import type { GetTsp, StoredTurn, TurnMetadata, TurnSummaryRecord } from './protocol.ts';
+import type { GetTsp, StoredTurn, TurnMetadata, WriteTsp } from './protocol.ts';
 import { nextTurnId } from './identity.ts';
 import { buildTurn, eventTime, normalizeIdentifiedTurn } from './time.ts';
 
@@ -18,7 +18,7 @@ export type TspPage = {
 };
 
 export interface TspService {
-  write(record: TurnSummaryRecord, log?: DebugLog): Promise<string>;
+  write(record: WriteTsp, log?: DebugLog): Promise<string>;
   get(query: GetTsp, log?: DebugLog): Promise<TspPage>;
 }
 

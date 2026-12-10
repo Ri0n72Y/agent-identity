@@ -36,6 +36,12 @@ export const recordSchema = legacyRecordSchema.extend({
   project: metadataSchema.shape.project.optional(),
   timestamp: metadataSchema.shape.timestamp.optional(),
 });
+// Task membership is a write operation, never a field of the stored Turn.
+export const writeTspSchema = recordSchema.extend({
+  taskIds: z.array(z.uuidv4().transform(id=>id.toLowerCase()))
+    .refine(ids=>new Set(ids).size===ids.length,'Expected distinct Task IDs.').optional(),
+});
+export type WriteTsp = z.infer<typeof writeTspSchema>;
 export const oldStoredRecordSchema = legacyStoredRecordSchema.extend(metadataSchema.shape);
 export const storedRecordSchema = oldStoredRecordSchema.extend({createdAt:timestamp,updatedAt:timestamp.nullable()});
 export const identifiedRecordSchema = z.union([storedRecordSchema,oldStoredRecordSchema]);

@@ -70,7 +70,11 @@ assert.deepEqual((await call('/tsp/get',{turnId:legacyId})).records,[legacyStore
 assert.deepEqual((await call('/tsp/get',{from:legacyStored.createdAt,to:new Date(Date.parse(legacyStored.createdAt)+1).toISOString()})).records,[legacyStored]);
 const taskId = (await call('/task/set', { summary: null, summarized: [], new: [a] })).taskId;
 assert.deepEqual((await call('/task/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a]);
-await call('/task/set',{taskId,summary:null,summarized:[],new:[a,b]});
+// An identical Turn can acquire membership without changing its time or body.
+const beforeAssociation=(await call('/tsp/get',{turnId:b})).records[0];
+await call('/tsp/write',{sessionId:first.sessionId,turn:2,summary:'SECOND RAW',taskIds:[taskId]});
+await call('/tsp/write',{sessionId:first.sessionId,turn:2,summary:'SECOND RAW',taskIds:[taskId]});
+assert.deepEqual((await call('/tsp/get',{turnId:b})).records[0],beforeAssociation);
 assert.equal((await call('/task/get',{taskId,includeTSP:false})).summary,null);
 assert.deepEqual((await call('/task/get',{taskId})).newRecords.map((r: {turnId:string})=>r.turnId),[a,b]);
 await call('/task/set',{taskId,summary:'TASK RESULT',summarized:[a],new:[b]});
@@ -84,6 +88,15 @@ const history = await call('/task/get',{taskId,fields:['summarized','new'],inclu
 assert.equal('summary' in history,false);
 assert.deepEqual(history.summarizedRecords.map((r:{turnId:string})=>r.turnId),[a]);
 assert.deepEqual(history.newRecords.map((r:{turnId:string})=>r.turnId),[b]);
+// Compressed references are not appended again. An invalid Task
+// leaves both the TSP and existing Task unchanged.
+await call('/tsp/write',{sessionId:first.sessionId,turn:1,summary:first.summary,taskIds:[taskId]});
+const missingTask='00000000-0000-4000-8000-000000000000';
+await call('/tsp/write',{sessionId:first.sessionId,turn:1,summary:'REJECTED',taskIds:[taskId,missingTask]},422);
+await call('/tsp/write',{sessionId:first.sessionId,turn:99,summary:'REJECTED',taskIds:[taskId,missingTask]},422);
+await call('/tsp/get',{sessionId:first.sessionId,turn:99},404);
+assert.equal((await call('/tsp/get',{turnId:a})).records[0].summary,first.summary);
+assert.deepEqual(await call('/task/get',{taskId,fields:['summarized','new'],includeTSP:false}),{taskId,summarized:[a],new:[b]});
 const audit = await call('/task/get',{taskId,includeTSP:true});
 assert.equal(audit.summary,'TASK RESULT');
 assert.deepEqual(audit.summarizedRecords,history.summarizedRecords);
@@ -228,6 +241,13 @@ assert.equal((await call('/task/get',{taskId})).summary,'MANUALLY EDITED');
 assert.equal((await anonymous.post('/task/set',update)).status,401);
 assert.equal((await createClient(adminOrigin,{Cookie:cookie}).post('/task/set',update)).status,403);
 assert.equal((await createClient(adminOrigin,{Cookie:cookie,Origin:'https://other.example'}).post('/task/set',update)).status,403);
+// Fresh TSP and two existing Task references commit together.
+const linkedInput={sessionId:first.sessionId,turn:99,summary:'SHARED LABOR',taskIds:[taskId,secondTask]};
+const linked=(await call('/tsp/write',linkedInput)).turnId;
+assert.equal((await call('/tsp/write',linkedInput)).turnId,linked);
+assert.deepEqual((await call('/task/get',{taskId,fields:['new'],includeTSP:false})).new,[linked]);
+assert.deepEqual((await call('/task/get',{taskId:secondTask,fields:['new'],includeTSP:false})).new,[c,linked]);
+assert.equal('taskIds' in (await call('/tsp/get',{turnId:linked})).records[0],false);
 const beforeEdit = (await call('/tsp/get',{turnId:a})).records[0];
 const tspEdit = {sessionId:beforeEdit.sessionId,turn:beforeEdit.turn,summary:'TSP EDITED IN PANEL'};
 assert.equal((await admin.post('/tsp/write',tspEdit)).data.turnId,a);
