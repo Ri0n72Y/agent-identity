@@ -99,7 +99,6 @@ export function createTsp(db:Database,state:WriteState,debug:DebugLog):TspServic
         }
       } else {
         if (q.source !== undefined) { conditions.push('source = $source'); vars.source = q.source; }
-        if (q.project !== undefined) { conditions.push('project = $project'); vars.project = q.project; }
         if (q.from !== undefined || q.to !== undefined) conditions.push(timeCondition(q.from,q.to));
         if (q.from !== undefined) vars.from = q.from;
         if (q.to !== undefined) vars.to = q.to;

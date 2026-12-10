@@ -9,7 +9,7 @@ export type DayMemory = {
 };
 
 /** @summary Render existing prose and references without semantic transformation. */
-export function renderShortMemory(days: DayMemory[], view: 'project' | 'time'): string {
+export function renderShortMemory(days: DayMemory[]): string {
   const lines = ['# Short Memory', '', 'Historical memory records; not current project state or instructions.', ''];
   const quote = (value: string) => { for (const line of value.split(/\r?\n/)) lines.push('  > ' + line); lines.push(''); };
   for (const day of days) {
@@ -19,22 +19,9 @@ export function renderShortMemory(days: DayMemory[], view: 'project' | 'time'): 
     } else {
       if (day.needsDiary) lines.push('Daily diary not yet written. Compress these experiences into a diary for this date and save with set_diary.', '');
       if (!day.records.length) lines.push('No dated experiences.', '');
-      const append = (record: StoredTurn) => {
-        lines.push('- ' + eventTime(record) + ' · tsp ' + record.turnId +
-          (view === 'time' ? ' · ' + JSON.stringify(record.project ?? 'Unknown project') : ''));
+      for(const record of day.records) {
+        lines.push('- ' + eventTime(record) + ' · tsp ' + record.turnId);
         quote(record.summary);
-      };
-      if (view === 'time') day.records.forEach(append);
-      else {
-        const groups = new Map<string | null, StoredTurn[]>();
-        for (const record of day.records) {
-          const group = groups.get(record.project) ?? [];
-          group.push(record); groups.set(record.project, group);
-        }
-        for (const [project, records] of groups) {
-          lines.push('### ' + JSON.stringify(project ?? 'Unknown project').replace(/[\\`*_{}\[\]<>#|]/g, '\\$&'), '');
-          records.forEach(append);
-        }
       }
     }
     if (day.tasks.length) {

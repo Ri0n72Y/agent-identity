@@ -2,7 +2,7 @@ import { debug } from '../debug.ts';
 import type { DebugLog } from '../debug.ts';
 import { FileError } from '../filesystem/types.ts';
 import type { FileSystemService } from '../filesystem/types.ts';
-import { getSchema, migrationRecordSchema, recordSchema, storedRecordSchema, unknownMetadata, maxTspSummaryBytes } from './protocol.ts';
+import { getSchema, migrationRecordSchema, recordSchema, identifiedRecordSchema, unknownMetadata, maxTspSummaryBytes } from './protocol.ts';
 import type { GetTsp, StoredTurn, TurnMetadata, WriteTsp } from './protocol.ts';
 import { nextTurnId } from './identity.ts';
 import { buildTurn, eventTime, normalizeIdentifiedTurn } from './time.ts';
@@ -50,7 +50,7 @@ function serialize(record: StoredTurn): string {
 
 function parseStored(text: string, sessionId: string, turn: number, legacy = false) {
   const value: unknown = JSON.parse(text);
-  const result = (legacy ? migrationRecordSchema : storedRecordSchema).safeParse(value);
+  const result = (legacy ? migrationRecordSchema : identifiedRecordSchema).safeParse(value);
   if (!result.success || result.data.sessionId !== sessionId || result.data.turn !== turn) {
     throw new Error('Persisted TSP identity or schema mismatch.');
   }
@@ -61,8 +61,8 @@ type Location = { sessionId: string; turn: number };
 type IndexedTurn = Location & TurnMetadata & Pick<StoredTurn,'createdAt'>;
 
 function indexFields(record: StoredTurn): IndexedTurn {
-  const { sessionId, turn, source, project, timestamp, createdAt } = record;
-  return { sessionId, turn, source, project, timestamp, createdAt };
+  const { sessionId, turn, source, timestamp, createdAt } = record;
+  return { sessionId, turn, source, timestamp, createdAt };
 }
 
 export async function createTspService(fs: FileSystemService): Promise<TspService> {
@@ -190,7 +190,6 @@ export async function createTspService(fs: FileSystemService): Promise<TspServic
         const matches = [...byId.entries()].filter(([id, entry]) => {
           if (before !== undefined && BigInt(id) >= before) return false;
           if (query.source !== undefined && entry.source !== query.source) return false;
-          if (query.project !== undefined && entry.project !== query.project) return false;
           if (from === undefined && to === undefined) return true;
           const time = Date.parse(eventTime(entry));
           return (from === undefined || time >= from) && (to === undefined || time < to);

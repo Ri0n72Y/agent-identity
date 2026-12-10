@@ -19,12 +19,11 @@ export function buildTurn(input: TurnSummaryRecord, turnId: string, previous?: S
   const record: StoredTurn = {
     sessionId: input.sessionId, turn: input.turn, summary: input.summary, turnId,
     source: input.source ?? previous?.source ?? null,
-    project: input.project ?? previous?.project ?? null,
     timestamp: input.timestamp === undefined ? previous?.timestamp ?? null : input.timestamp,
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
   };
   if (previous && previous.summary === record.summary && previous.source === record.source &&
-      previous.project === record.project && previous.timestamp === record.timestamp) return previous;
+      previous.timestamp === record.timestamp) return previous;
   return record;
 }

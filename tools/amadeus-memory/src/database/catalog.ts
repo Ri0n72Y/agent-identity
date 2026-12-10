@@ -29,13 +29,10 @@ type TaskIndex = Pick<TaskSummary,'taskId'|'summarized'|'new'>;
 export function createCatalog(db: Database) {
   /** @summary Read distinct metadata labels across all TSPs, without fetching prose. */
   async function turnFilters() {
-    async function labels(field:'project'|'source') {
-      const rows=await db.rows('SELECT '+field+' FROM tsp WHERE '+field+' != NONE AND '+field+' != NULL GROUP BY '+field+';');
-      return rows.map(row=>storedRecordSchema.shape[field].parse((row as Record<string,unknown>)[field]))
-        .filter((value):value is string=>value!==null).sort((a,b)=>a.localeCompare(b));
-    }
-    const [project,source]=await Promise.all([labels('project'),labels('source')]);
-    return {project,source};
+    const rows=await db.rows('SELECT source FROM tsp WHERE source != NONE AND source != NULL GROUP BY source;');
+    const source=rows.map(row=>storedRecordSchema.shape.source.parse((row as Record<string,unknown>).source))
+      .filter((value):value is string=>value!==null).sort((a,b)=>a.localeCompare(b));
+    return {source};
   }
   async function listTurns(input: ListTurns) {
     const parsed = listTurnsSchema.safeParse(input);
@@ -44,8 +41,7 @@ export function createCatalog(db: Database) {
     const conditions: string[] = [];
     const vars: Record<string, unknown> = { count: q.limit + 1 };
     if (q.sessionId !== undefined) { conditions.push('sessionId = $sessionId'); vars.sessionId=q.sessionId; }
-    for (const field of ['source','project'] as const)
-      if (q[field]?.length) { conditions.push(field + ' IN $' + field); vars[field] = q[field]; }
+    if(q.source?.length) { conditions.push('source IN $source'); vars.source=q.source; }
     if (q.from || q.to) conditions.push(timeCondition(q.from,q.to));
     if (q.from) vars.from = q.from;
     if (q.to) vars.to = q.to;

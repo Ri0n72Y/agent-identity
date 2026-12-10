@@ -11,7 +11,7 @@ export const maxPage = 4 * maxRecord;
 // Lexicographic ordering of fixed-width decimal strings preserves 63-bit precision.
 // External IDs and all API representations remain unchanged.
 export const orderKey = (id: string) => id.padStart(19, '0');
-export const turnFields = 'sessionId, turn, summary, turnId, source, project, timestamp, createdAt, updatedAt, orderKey';
+export const turnFields = 'sessionId, turn, summary, turnId, source, timestamp, createdAt, updatedAt, orderKey';
 // Match the protocol's Date/toISOString millisecond precision. Historical
 // rows need not have the same UTC offset or fractional-second spelling.
 export const effectiveTime = 'time::millis(<datetime> (timestamp ?? createdAt))';
