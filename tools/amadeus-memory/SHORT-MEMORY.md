@@ -2,6 +2,13 @@
 
 Task is a collection of labor experiences, not a task-board item or a mandatory summary. When work starts, write a TSP about how the work began; create a Task with summary:null, summarized:[], new:[startupTurnId]. For each later TSP, the Agent chooses the relevant existing Task IDs in write_tsp.taskIds; the service appends the Turn ID to each Task's new list unless already referenced, in the same native transaction as the TSP write. Omit taskIds for independent experiences. The parameter is not stored on the TSP. Compress when useful: submit taskId, summary and the complete summarized coverage, omitting new. The shared writer reads current membership and retains every uncovered new reference; a removed covered ID or omitted previously summarized ID returns 409. For creation or deliberate regrouping, supply both lists (including new). Both reference lists are unique, disjoint and together nonempty; summary is null exactly when summarized is empty. Historical imports and regrouping remain allowed. A Task's time span is derived from all its effective source TSP times (earliest/latest); it is not stored. A raw day links a Task only if at least one referenced TSP actually occurred on that day, not for idle days within its overall span. Different Tasks may overlap. The service does not infer membership or alter existing summaries after source edits.
 
+A compressed Task summary remains one Markdown `summary` string (no schema change) and has two complementary parts:
+
+- **Summary** records the actual labor: what I did, key methods and decisions, concrete outputs, important corrections, and unresolved work.
+- **Reflection** is written to my future self. It examines the whole work process—not only the final outcome—and extracts useful lessons about problems in my own working methods and what I should do or watch for next time. Consider intermediate discussions, choices, attempts, repeated or failed approaches, misunderstandings, corrections, and turning points. Keep concise, concrete bullets only when they add value beyond the Summary; omit Reflection when the process yields no meaningful lesson.
+
+Task Reflection is practical guidance for future work, not a project-performance retrospective, a critique of the user, or identity/SOUL/mPFC reflection. Build it from the existing Task summary and new TSPs; selectively expand summarized source records only when needed to understand a process lesson. Do not load all historical TSPs by default or infer lessons unsupported by the recorded experience.
+
 Diary is an independent daily compression:
 
 ```json
