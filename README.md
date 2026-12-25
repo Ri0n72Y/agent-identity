@@ -13,6 +13,10 @@ This repository preserves the universal Core, identity state, and reusable skill
 - `research/slow-reading/` — the optional slow-reading research paper and its background; this is not the operational workflow.
 - `library/` — reusable, on-demand technical development guides (not runtime Skills).
 
+## Amadeus digital assistant
+
+[Product principles and requirements (中文)](docs/amadeus.md) describe how feedback during work informs decisions in later tasks.
+
 ## Repository layout
 
 ```text
@@ -42,6 +46,7 @@ agent-identity/
 │       ├── systematic-pipeline-debugging/
 │       └── tsp/
 ├── docs/
+│   ├── amadeus.md
 │   ├── memory-model.md
 │   ├── memory-workflow.md
 │   ├── memory-workflow_ZH.md
