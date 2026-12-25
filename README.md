@@ -93,7 +93,7 @@ The canonical, human-authored [Core v1.0.3](core/CORE.md) defines the universal 
 
 `.agents/skills/project-team/SKILL.md` coordinates an evolving team of persistent ChatGPT Project conversations, using project artifacts and GitHub rather than a custom team runtime.
 
-`.agents/skills/tsp/SKILL.md` establishes a first TSP writing habit for an agent with no TSP history; its fictional contrasting examples are bootstrap guidance, not memories. Established agents do not need to reload it on new sessions.
+`.agents/skills/tsp/SKILL.md` establishes a first TSP writing habit for an agent with no TSP history; its examples are reserved for research and must not be read when using the skill. Established agents do not need to reload it on new sessions.
 
 The broader skill-design rationale lives in [design-rationale.md](.agents/skills/skill-authoring/references/design-rationale.md), with comparative research and dogfooding evidence in [research-history.md](.agents/skills/skill-authoring/references/research-history.md).
 
