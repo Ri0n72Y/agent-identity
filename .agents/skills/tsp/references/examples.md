@@ -1,6 +1,6 @@
 # TSP writing examples
 
-All situations below are invented for illustration. They are not historical records, instructions for a live task, or templates to copy verbatim. The paired notes describe the same fictional turn.
+Research only. Do not open or use this file when applying the TSP skill, including on first adoption. Each pair describes the same fictional turn for comparison.
 
 ## 1. Ordinary work
 
