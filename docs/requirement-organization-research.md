@@ -1,12 +1,13 @@
-# Agent 记事本：Requirement 组织方式调研
+# Agent Memo：Requirement 组织方式调研
 
 > **文档性质：** 设计调研与阶段性结论，不是已批准的数据库 Schema、API 契约或实现规范。  
-> **产品命名：** 正式名称为「Agent 记事本」（Agent Notebook）；Amadeus 保留为既有系统名称和技术标识。  
 > **设计范围：** 研究 Requirement 如何表达大目标、拆分具体需求，以及如何组织独立需求笔记。Project / Requirement 的工程关联网络暂不在本文定型。
+
+> 当前需求与职责以 [Agent Memo 需求文档](https://github.com/Ri0n72Y/agent-memo/blob/main/docs/requirements.md) 为准。
 
 ## 1. 设计背景与已知前提
 
-Agent 记事本不是 Jira、Linear 的替代品，也不打算复制完整的项目管理工作流。它通过不同视角的笔记、摘要与索引，帮助 Agent 保持经历、劳动和认知的连续性。
+Agent Memo不是 Jira、Linear 的替代品，也不打算复制完整的项目管理工作流。它通过不同视角的笔记、摘要与索引，帮助 Agent 保持经历、劳动和认知的连续性。
 
 当前已经成立的概念：
 
@@ -48,7 +49,7 @@ Epic
 
 **启发：** 大目标与独立需求可以组织在一起；分解关系不应与依赖、重复、相关等其他联系混为一谈。
 
-**不直接照搬：** Jira 的 Task 是执行工作项，而 Agent 记事本的 Task 已经承担 Plan → TSP → Record 的劳动连续性，二者语义不同。Epic / Story 也不必成为两种数据库实体。
+**不直接照搬：** Jira 的 Task 是执行工作项，而 Agent Memo的 Task 已经承担 Plan → TSP → Record 的劳动连续性，二者语义不同。Epic / Story 也不必成为两种数据库实体。
 
 官方资料：
 - [What are work types?](https://support.atlassian.com/jira-cloud-administration/docs/what-are-issue-types/)
@@ -60,7 +61,7 @@ Linear 不要求 Epic 和 Story 必须是不同类型。普通 Issue 可以作�
 
 官方将 Sub-issues 定位为：当一组工作太大，不适合放在单个 Issue 中，但又不足以成为 Project 时，用它拆分和组织工作。现有 Issue 可以被设置为另一个 Issue 的 Sub-issue，也可以移除 Parent，恢复为普通 Issue。将一个过大的 Parent Issue 转换为 Project 时，原 Issue 与 Sub-issues 会成为独立 Project issues，原父子联系会被解除。
 
-Linear 的 Project 用于围绕共同结果组织多个 Issue；Initiative 位于 Project 之上，用于组织更广泛的战略工作。Linear Project 是阶段性交付工作集合，不等同于 Agent 记事本中长期存在、负责维护工程设施的 Project。
+Linear 的 Project 用于围绕共同结果组织多个 Issue；Initiative 位于 Project 之上，用于组织更广泛的战略工作。Linear Project 是阶段性交付工作集合，不等同于 Agent Memo中长期存在、负责维护工程设施的 Project。
 
 **启发：**
 
@@ -69,7 +70,7 @@ Linear 的 Project 用于围绕共同结果组织多个 Issue；Initiative 位�
 - 组织关系可以调整或解除，不应决定被引用需求的身份和生命周期。
 - 需求层级不应与工程 Project 混淆。
 
-**对 Agent 记事本的重要区别：** 我们借鉴 Linear 的使用体验和组织思路，但不把其父子结构机械复制为数据上的嵌套或所有权。这里的「子需求」是独立 Requirement 笔记之间的一种组织与引用关系，不是从属于父对象的数据实体。解除关系不删除任何一端的笔记，也不要求子需求只能被一个上级引用。
+**对 Agent Memo的重要区别：** 我们借鉴 Linear 的使用体验和组织思路，但不把其父子结构机械复制为数据上的嵌套或所有权。这里的「子需求」是独立 Requirement 笔记之间的一种组织与引用关系，不是从属于父对象的数据实体。解除关系不删除任何一端的笔记，也不要求子需求只能被一个上级引用。
 
 官方资料：
 - [Parent and sub-issues](https://linear.app/docs/parent-and-sub-issues)
@@ -91,7 +92,7 @@ Feature 表示能够交付用户价值的一组显著功能，通常由多个 Us
 
 **启发：** 有时大目标与具体需求之间确实存在有意义的中间能力层。
 
-**不直接照搬：** 该模型面向大型工程、多团队和组合式计划。当前 Agent 记事本的真实案例没有显示出必须增加 Feature 类型或固定多层级的需要。Azure 的 Task 同样是实现工作项，与本系统 Task 的劳动记忆语义不同。
+**不直接照搬：** 该模型面向大型工程、多团队和组合式计划。当前 Agent Memo的真实案例没有显示出必须增加 Feature 类型或固定多层级的需要。Azure 的 Task 同样是实现工作项，与本系统 Task 的劳动记忆语义不同。
 
 官方资料：
 - [About work items and work item types](https://learn.microsoft.com/en-us/azure/devops/boards/work-items/about-work-items?view=azure-devops)
@@ -105,7 +106,7 @@ Shortcut 以 Epic 聚合 Stories，并允许 Objective 组织多个 Epic。Objec
 
 **启发：** 组织一组需求的大目标，与需要可量化衡量的战略结果，不一定是同一种对象。
 
-**不直接照搬：** 这套模型带有团队交付管理、负责人、时间周期和状态汇总等职责，当前不是 Agent 记事本 Requirement 数据模型的必要组成。
+**不直接照搬：** 这套模型带有团队交付管理、负责人、时间周期和状态汇总等职责，当前不是 Agent Memo Requirement 数据模型的必要组成。
 
 官方资料：
 - [Epic Practices](https://www.shortcut.com/help/epics/epic-practices/)
@@ -118,7 +119,7 @@ GitHub 支持普通 Issue 通过 Sub-issues 形成多层组织结构。官方文
 
 **启发：** 不同层级的需求不必有不同类型；同类笔记可以通过组织关系形成层次。
 
-**不直接照搬：** GitHub 仍然把它表现为 Parent / Child 关系。Agent 记事本需要进一步弱化其结构性含义，将其理解为可调整的组织与引用，而非容器、所有权或级联生命周期。
+**不直接照搬：** GitHub 仍然把它表现为 Parent / Child 关系。Agent Memo需要进一步弱化其结构性含义，将其理解为可调整的组织与引用，而非容器、所有权或级联生命周期。
 
 官方资料：
 - [Adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)
@@ -132,7 +133,7 @@ OKR 区分：
 - Key Result：衡量目标是否实现的可量化结果。
 - Initiative：为推动结果而开展的行动。
 
-它提醒我们，目标、可验证结果和实现行动不是同一概念。但普通需求不必都变成可量化 Key Result；Agent 记事本当前也没有必要新增完整 OKR 实体体系。
+它提醒我们，目标、可验证结果和实现行动不是同一概念。但普通需求不必都变成可量化 Key Result；Agent Memo当前也没有必要新增完整 OKR 实体体系。
 
 参考：
 - [Microsoft Learn: Get to know OKRs](https://learn.microsoft.com/en-us/viva/goals/get-to-know-okrs)
@@ -170,7 +171,7 @@ Shape Up 强调在承诺开发之前先明确 Problem、Appetite、Solution、Ra
 - [Write the Pitch](https://basecamp.com/shapeup/1.5-chapter-06)
 - [Bets, Not Backlogs](https://basecamp.com/shapeup/2.1-chapter-07)
 
-## 4. 对 Agent 记事本的阶段性判断
+## 4. 对 Agent Memo的阶段性判断
 
 ### 4.1 统一 Requirement 笔记
 
@@ -194,13 +195,13 @@ Shape Up 强调在承诺开发之前先明确 Problem、Appetite、Solution、Ra
 
 Requirement 分解回答「需要实现哪些独立结果」；Task 组织回答「我进行了哪些劳动，以及劳动如何从计划转为事实」。
 
-不要把 Jira / Azure 的实现 Task 直接映射成 Agent 记事本 Task，也不要因为一个 Requirement 被拆分，就自动创建对应 Task。
+不要把 Jira / Azure 的实现 Task 直接映射成 Agent Memo Task，也不要因为一个 Requirement 被拆分，就自动创建对应 Task。
 
 一个 Requirement 可以关联多个 Task；一个 Task 也可能服务多个 Requirement。具体关联和检索关系在后续阶段设计。
 
 ### 4.4 Project 不是需求树的根
 
-Agent 记事本的 Project 描述长期存在的工程实体、设施、资产和维护责任。Requirement 描述问题与需要。二者可以建立持久关联，但 Project 不拥有 Requirement，也不是需求分解树的默认根节点。
+Agent Memo的 Project 描述长期存在的工程实体、设施、资产和维护责任。Requirement 描述问题与需要。二者可以建立持久关联，但 Project 不拥有 Requirement，也不是需求分解树的默认根节点。
 
 Linear Project 是交付工作集合，不能直接映射到本系统 Project。
 
@@ -229,7 +230,3 @@ Linear Project 是交付工作集合，不能直接映射到本系统 Project。
 4. 需求与 Task、Project、TSP、实际产出之间如何逐步建立可检索引用，同时避免把所有关联预先做成通用图框架？
 
 本文记录调研依据与当前方向，不代表上述问题已经全部解决。
-
-## 6. 名称
-
-系统正式名称为 **Agent 记事本（Agent Notebook）**。Amadeus 保留为既有系统名称及技术标识；仓库、服务、MCP 名称可以按实际迁移节奏逐步调整，不因产品命名决定而要求立即重命名。
